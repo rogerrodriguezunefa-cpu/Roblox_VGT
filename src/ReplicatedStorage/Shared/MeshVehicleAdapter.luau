@@ -57,6 +57,17 @@ local function weldParts(partA: BasePart, partB: BasePart): WeldConstraint
 	return weld
 end
 
+local function weldAllBaseParts(chassis: BasePart, root: Instance)
+	if root:IsA("BasePart") then
+		weldParts(chassis, root)
+	end
+	for _, bp in ipairs(root:GetDescendants()) do
+		if bp:IsA("BasePart") then
+			weldParts(chassis, bp)
+		end
+	end
+end
+
 local function setAllDescendantsPhysics(root: Instance, canCollide: boolean, massless: boolean, transparency: number?, material: Enum.Material?, color: Color3?)
 	if root:IsA("BasePart") then
 		root.Anchored = false
@@ -201,23 +212,22 @@ function MeshVehicleAdapter.BuildFromMesh(
 		elseif name == "Faros_Delanteros" then
 			setAllDescendantsPhysics(child, false, true, nil, Enum.Material.Neon, Color3.fromRGB(255, 245, 200))
 			child.Parent = bodyModel
-			if child:IsA("BasePart") then
-				weldParts(chassis, child)
+			weldAllBaseParts(chassis, child)
+			local spotTarget = if child:IsA("BasePart") then child else child:FindFirstChildWhichIsA("BasePart", true)
+			if spotTarget then
 				local spot = Instance.new("SpotLight")
 				spot.Face = Enum.NormalId.Front
 				spot.Range = 55
 				spot.Brightness = 2
 				spot.Angle = 60
 				spot.Color = Color3.fromRGB(255, 245, 210)
-				spot.Parent = child
+				spot.Parent = spotTarget
 			end
 		elseif name == "Luces_Traseras" then
 			setAllDescendantsPhysics(child, false, true, nil, Enum.Material.Neon, Color3.fromRGB(140, 20, 20))
 			child:SetAttribute("IsBrakeLight", true)
 			child.Parent = bodyModel
-			if child:IsA("BasePart") then
-				weldParts(chassis, child)
-			end
+			weldAllBaseParts(chassis, child)
 		elseif name == "Volante" and child:IsA("BasePart") then
 			setAllDescendantsPhysics(child, false, true)
 			child.Parent = bodyModel
