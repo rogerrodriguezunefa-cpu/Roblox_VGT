@@ -188,7 +188,7 @@ if false and isTouch then
 	driftBtn.MouseButton1Up:Connect(function()
 		setMobileDrift(false)
 	end)
-	driftBtn.TouchEnded:Connect(function()
+	driftBtn.MouseLeave:Connect(function()
 		setMobileDrift(false)
 	end)
 end

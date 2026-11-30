@@ -363,7 +363,7 @@ btnDrift.MouseButton1Up:Connect(function()
 		activeSeat:SetAttribute("IsDrifting", false)
 	end
 end)
-btnDrift.TouchEnded:Connect(function()
+btnDrift.MouseLeave:Connect(function()
 	if activeSeat then
 		activeSeat:SetAttribute("IsDrifting", false)
 	end
