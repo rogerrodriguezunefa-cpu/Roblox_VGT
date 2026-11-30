@@ -1,0 +1,277 @@
+--!strict
+-- ReplicatedStorage/Shared/ArcadeChassisSimulation.luau
+-- Simulación física compartida (Cliente para el conductor, Servidor para bots/vehículos vacíos).
+
+local ArcadeChassisSimulation = {}
+
+export type ChassisConfig = {
+	SuspensionRestLength: number,
+	SpringStiffness: number,
+	SpringDamping: number,
+	WheelRadius: number,
+	MaxSpeed: number,
+	Acceleration: number,
+	TurnSpeed: number,
+	LateralGrip: number,
+	DriftGrip: number,
+	Downforce: number,
+}
+
+local DEFAULT_CONFIG: ChassisConfig = {
+	SuspensionRestLength = 2.8,
+	SpringStiffness = 200,
+	SpringDamping = 20,
+	WheelRadius = 1.5,
+	MaxSpeed = 95,
+	Acceleration = 95,
+	TurnSpeed = 2.5,
+	LateralGrip = 0.88,
+	DriftGrip = 0.22,
+	Downforce = 25,
+}
+
+local VEHICLE_PRESETS: { [string]: ChassisConfig } = {
+	Strider = {
+		SuspensionRestLength = 2.6, SpringStiffness = 190, SpringDamping = 18, WheelRadius = 1.4,
+		MaxSpeed = 105, Acceleration = 98, TurnSpeed = 2.8, LateralGrip = 0.85, DriftGrip = 0.18, Downforce = 25,
+	},
+	Leprechaun = {
+		SuspensionRestLength = 2.6, SpringStiffness = 190, SpringDamping = 18, WheelRadius = 1.4,
+		MaxSpeed = 105, Acceleration = 98, TurnSpeed = 2.8, LateralGrip = 0.85, DriftGrip = 0.18, Downforce = 25,
+	},
+	Rattler = {
+		SuspensionRestLength = 2.7, SpringStiffness = 195, SpringDamping = 19, WheelRadius = 1.45,
+		MaxSpeed = 105, Acceleration = 95, TurnSpeed = 2.8, LateralGrip = 0.86, DriftGrip = 0.18, Downforce = 25,
+	},
+	StagPickup = {
+		SuspensionRestLength = 3.2, SpringStiffness = 225, SpringDamping = 22, WheelRadius = 1.65,
+		MaxSpeed = 90, Acceleration = 90, TurnSpeed = 2.4, LateralGrip = 0.90, DriftGrip = 0.24, Downforce = 28,
+	},
+	Glenn4x4 = {
+		SuspensionRestLength = 3.3, SpringStiffness = 225, SpringDamping = 22, WheelRadius = 1.75,
+		MaxSpeed = 92, Acceleration = 95, TurnSpeed = 2.4, LateralGrip = 0.90, DriftGrip = 0.24, Downforce = 28,
+	},
+	Clydesdale = {
+		SuspensionRestLength = 3.2, SpringStiffness = 225, SpringDamping = 22, WheelRadius = 1.65,
+		MaxSpeed = 90, Acceleration = 88, TurnSpeed = 2.3, LateralGrip = 0.90, DriftGrip = 0.24, Downforce = 28,
+	},
+	SchoolBus = {
+		SuspensionRestLength = 3.0, SpringStiffness = 235, SpringDamping = 24, WheelRadius = 1.7,
+		MaxSpeed = 78, Acceleration = 75, TurnSpeed = 1.9, LateralGrip = 0.95, DriftGrip = 0.30, Downforce = 32,
+	},
+	MothTruck = {
+		SuspensionRestLength = 3.0, SpringStiffness = 235, SpringDamping = 24, WheelRadius = 1.7,
+		MaxSpeed = 78, Acceleration = 75, TurnSpeed = 1.9, LateralGrip = 0.95, DriftGrip = 0.30, Downforce = 32,
+	},
+}
+
+type SimState = {
+	WheelSpinAngle: number,
+	CurrentSteer: number,
+	PrevCompression: { [string]: number },
+	RayParams: RaycastParams,
+	BrakeLights: { BasePart },
+}
+
+local vehicleStates: { [Model]: SimState } = {}
+
+function ArcadeChassisSimulation.GetConfig(vehicle: Model): ChassisConfig
+	local vType = vehicle:GetAttribute("VehicleType")
+	local base = if typeof(vType) == "string" and VEHICLE_PRESETS[vType] then VEHICLE_PRESETS[vType] else DEFAULT_CONFIG
+	local cfg: ChassisConfig = table.clone(base)
+
+	local meshWheelRadius = vehicle:GetAttribute("MeshWheelRadius")
+	if typeof(meshWheelRadius) == "number" then
+		cfg.WheelRadius = meshWheelRadius
+	end
+	local meshRestLength = vehicle:GetAttribute("MeshSuspensionRestLength")
+	if typeof(meshRestLength) == "number" then
+		cfg.SuspensionRestLength = meshRestLength
+	end
+	return cfg
+end
+
+local function getOrCreateState(vehicle: Model): SimState
+	local state = vehicleStates[vehicle]
+	if state then
+		return state
+	end
+
+	local rayParams = RaycastParams.new()
+	rayParams.FilterDescendantsInstances = { vehicle }
+	rayParams.FilterType = Enum.RaycastFilterType.Exclude
+
+	local brakeLights: { BasePart } = {}
+	for _, desc in ipairs(vehicle:GetDescendants()) do
+		if desc:IsA("BasePart") and desc:GetAttribute("IsBrakeLight") then
+			table.insert(brakeLights, desc)
+		end
+	end
+
+	state = {
+		WheelSpinAngle = 0,
+		CurrentSteer = 0,
+		PrevCompression = { FL = 0, FR = 0, RL = 0, RR = 0 },
+		RayParams = rayParams,
+		BrakeLights = brakeLights,
+	}
+	vehicleStates[vehicle] = state
+
+	vehicle.AncestryChanged:Connect(function(_, parent)
+		if not parent then
+			vehicleStates[vehicle] = nil
+		end
+	end)
+
+	return state
+end
+
+function ArcadeChassisSimulation.Step(vehicle: Model, dt: number)
+	if dt <= 0 or dt > 0.1 then
+		dt = math.min(dt, 0.05)
+	end
+
+	local chassisInst = vehicle:FindFirstChild("Chassis")
+	if not chassisInst or not chassisInst:IsA("BasePart") then
+		return
+	end
+	local chassis = chassisInst :: BasePart
+
+	local seatInst = chassis:FindFirstChild("Seat") or vehicle:FindFirstChild("DriverSeat")
+	if not seatInst or not seatInst:IsA("VehicleSeat") then
+		return
+	end
+	local seat = seatInst :: VehicleSeat
+
+	local wheelsFolder = vehicle:FindFirstChild("Wheels")
+	if not wheelsFolder then
+		return
+	end
+
+	local springFL = chassis:FindFirstChild("SpringFL") :: Attachment?
+	local springFR = chassis:FindFirstChild("SpringFR") :: Attachment?
+	local springRL = chassis:FindFirstChild("SpringRL") :: Attachment?
+	local springRR = chassis:FindFirstChild("SpringRR") :: Attachment?
+	local wheelFL = wheelsFolder:FindFirstChild("WheelFL") :: BasePart?
+	local wheelFR = wheelsFolder:FindFirstChild("WheelFR") :: BasePart?
+	local wheelRL = wheelsFolder:FindFirstChild("WheelRL") :: BasePart?
+	local wheelRR = wheelsFolder:FindFirstChild("WheelRR") :: BasePart?
+	local driveForce = chassis:FindFirstChild("ArcadeDriveForce") :: VectorForce?
+
+	if not (springFL and springFR and springRL and springRR and wheelFL and wheelFR and wheelRL and wheelRR and driveForce) then
+		return
+	end
+
+	local state = getOrCreateState(vehicle)
+	local CONFIG = ArcadeChassisSimulation.GetConfig(vehicle)
+
+	local corners = {
+		{ name = "FL", att = springFL, wheel = wheelFL, isFront = true },
+		{ name = "FR", att = springFR, wheel = wheelFR, isFront = true },
+		{ name = "RL", att = springRL, wheel = wheelRL, isFront = false },
+		{ name = "RR", att = springRR, wheel = wheelRR, isFront = false },
+	}
+
+	local throttle = seat.ThrottleFloat
+	local steer = -seat.SteerFloat
+	local isDrifting = seat:GetAttribute("IsDrifting") == true
+
+	state.CurrentSteer += (steer * math.rad(32) - state.CurrentSteer) * math.clamp(dt * 12, 0, 1)
+
+	local steeringMotor = chassis:FindFirstChild("SteeringWheelMotor") :: Motor6D?
+	if steeringMotor then
+		steeringMotor.Transform = CFrame.Angles(0, 0, state.CurrentSteer * 2.2)
+	end
+
+	if #state.BrakeLights > 0 then
+		local isBraking = throttle < -0.05 or isDrifting
+		local lightColor = if isBraking then Color3.fromRGB(255, 35, 35) else Color3.fromRGB(140, 20, 20)
+		for _, lightPart in ipairs(state.BrakeLights) do
+			if lightPart.Color ~= lightColor then
+				lightPart.Color = lightColor
+			end
+		end
+	end
+
+	local forwardDir = chassis.CFrame.LookVector
+	local rightDir = chassis.CFrame.RightVector
+	local upDir = chassis.CFrame.UpVector
+
+	local velocity = chassis.AssemblyLinearVelocity
+	local forwardSpeed = velocity:Dot(forwardDir)
+	local lateralSpeed = velocity:Dot(rightDir)
+
+	state.WheelSpinAngle -= (forwardSpeed * dt) / math.max(0.5, CONFIG.WheelRadius)
+
+	local totalForce = Vector3.zero
+	local groundedWheels = 0
+
+	for _, corner in ipairs(corners) do
+		local origin = corner.att.WorldPosition
+		local rayLength = CONFIG.SuspensionRestLength + CONFIG.WheelRadius
+		local result = workspace:Raycast(origin, -upDir * rayLength, state.RayParams)
+
+		local wheelTargetPos: Vector3
+		if result then
+			groundedWheels += 1
+			local distance = result.Distance - CONFIG.WheelRadius
+			local compression = math.clamp(CONFIG.SuspensionRestLength - distance, 0, CONFIG.SuspensionRestLength)
+
+			local springVelocity = (compression - state.PrevCompression[corner.name]) / dt
+			state.PrevCompression[corner.name] = compression
+
+			local weightPerWheel = chassis.AssemblyMass * workspace.Gravity * 0.25
+			local restCompression = math.max(0.4, CONFIG.SuspensionRestLength * 0.45)
+			local stiffnessForce = (compression / restCompression) * weightPerWheel * (CONFIG.SpringStiffness / 180)
+			local dampingForce = springVelocity * CONFIG.SpringDamping * chassis.AssemblyMass * 0.08
+			local forceAtPoint = upDir * math.max(0, stiffnessForce + dampingForce)
+			chassis:ApplyImpulseAtPosition(forceAtPoint * dt, origin)
+
+			wheelTargetPos = result.Position + (upDir * CONFIG.WheelRadius)
+		else
+			state.PrevCompression[corner.name] = 0
+			wheelTargetPos = origin - (upDir * CONFIG.SuspensionRestLength)
+		end
+
+		local steerAngle = if corner.isFront then state.CurrentSteer else 0
+		corner.wheel.CFrame = CFrame.new(wheelTargetPos)
+			* chassis.CFrame.Rotation
+			* CFrame.Angles(0, steerAngle, 0)
+			* CFrame.Angles(state.WheelSpinAngle, 0, 0)
+	end
+
+	if groundedWheels >= 2 then
+		if math.abs(throttle) > 0.05 then
+			if (throttle > 0 and forwardSpeed < CONFIG.MaxSpeed) or (throttle < 0 and forwardSpeed > -CONFIG.MaxSpeed * 0.5) then
+				totalForce += forwardDir * (throttle * CONFIG.Acceleration * chassis.AssemblyMass)
+			end
+		else
+			totalForce -= forwardDir * (forwardSpeed * 1.5 * chassis.AssemblyMass)
+		end
+
+		local activeGrip = if isDrifting then CONFIG.DriftGrip else CONFIG.LateralGrip
+		local lateralFriction = -rightDir * (lateralSpeed * activeGrip * 12 * chassis.AssemblyMass)
+		totalForce += lateralFriction
+
+		if math.abs(forwardSpeed) > 3 then
+			local reverseFactor = if forwardSpeed >= 0 then 1 else -1
+			local driftTurnBoost = if isDrifting then 1.35 else 1.0
+			local targetYawRate = steer * CONFIG.TurnSpeed * driftTurnBoost * reverseFactor
+
+			local currentAngVel = chassis.AssemblyAngularVelocity
+			chassis.AssemblyAngularVelocity = Vector3.new(
+				currentAngVel.X * 0.9,
+				targetYawRate,
+				currentAngVel.Z * 0.9
+			)
+		end
+
+		totalForce -= upDir * (CONFIG.Downforce * chassis.AssemblyMass)
+	else
+		chassis.AssemblyAngularVelocity *= 0.96
+	end
+
+	driveForce.Force = totalForce
+end
+
+return ArcadeChassisSimulation
