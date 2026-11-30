@@ -262,13 +262,41 @@ function MeshVehicleAdapter.BuildFromMesh(
 		att.Parent = chassis
 	end
 
-	-- Crear los 5 puntos de montaje de armas ajustados al bounding box del modelo .fbx
+	-- Calcular BoundingBox de la carrocería (sin ruedas/antenas) para anclar armas pegadas al cuerpo
+	local bodyPart = bodyModel:FindFirstChild("Carroceria")
+	local bodyCF, bodySize = boxCF, boxSize
+	if bodyPart then
+		if bodyPart:IsA("BasePart") then
+			bodyCF, bodySize = bodyPart.CFrame, bodyPart.Size
+		elseif bodyPart:IsA("Model") then
+			bodyCF, bodySize = bodyPart:GetBoundingBox()
+		end
+	end
+	local bodyLocalCenter = chassis.CFrame:PointToObjectSpace(bodyCF.Position)
+	local bodyTopY = bodyLocalCenter.Y + bodySize.Y * 0.44
+	local bodyMidY = bodyLocalCenter.Y + 0.1
+	local bodyHalfX = bodySize.X * 0.46
+	local bodyHalfZ = bodySize.Z * 0.46
+
+	-- Lastre inferior invisible para bajar el centro de gravedad y evitar vuelcos
+	local ballast = Instance.new("Part")
+	ballast.Name = "Ballast"
+	ballast.Size = Vector3.new(chassis.Size.X * 0.8, 0.7, chassis.Size.Z * 0.8)
+	ballast.CFrame = chassis.CFrame * CFrame.new(0, -1.6, 0)
+	ballast.Anchored = false
+	ballast.CanCollide = false
+	ballast.Transparency = 1
+	ballast.CustomPhysicalProperties = PhysicalProperties.new(3.5, 0.0, 0.0)
+	ballast.Parent = model
+	weldParts(chassis, ballast)
+
+	-- Crear los 5 puntos de montaje de armas pegados a la carrocería real del .fbx
 	local mountPoints = {
-		{ Name = "RoofMount", Pos = Vector3.new(0, boxSize.Y * 0.52, 0) },
-		{ Name = "LeftSideMount", Pos = Vector3.new(-boxSize.X * 0.54, 0.2, 0) },
-		{ Name = "RightSideMount", Pos = Vector3.new(boxSize.X * 0.54, 0.2, 0) },
-		{ Name = "FrontMount", Pos = Vector3.new(0, 0, -boxSize.Z * 0.52) },
-		{ Name = "RearMount", Pos = Vector3.new(0, 0, boxSize.Z * 0.52) },
+		{ Name = "RoofMount", Pos = Vector3.new(0, bodyTopY, bodyLocalCenter.Z) },
+		{ Name = "LeftSideMount", Pos = Vector3.new(-bodyHalfX, bodyMidY, bodyLocalCenter.Z) },
+		{ Name = "RightSideMount", Pos = Vector3.new(bodyHalfX, bodyMidY, bodyLocalCenter.Z) },
+		{ Name = "FrontMount", Pos = Vector3.new(0, bodyMidY + 0.35, bodyLocalCenter.Z - bodyHalfZ * 0.65) },
+		{ Name = "RearMount", Pos = Vector3.new(0, bodyMidY, bodyLocalCenter.Z + bodyHalfZ) },
 	}
 	for _, mp in ipairs(mountPoints) do
 		local att = Instance.new("Attachment")

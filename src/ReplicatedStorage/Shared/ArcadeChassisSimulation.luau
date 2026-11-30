@@ -71,6 +71,7 @@ type SimState = {
 	PrevCompression: { [string]: number },
 	RayParams: RaycastParams,
 	BrakeLights: { BasePart },
+	FlippedSince: number?,
 }
 
 local vehicleStates: { [Model]: SimState } = {}
@@ -267,8 +268,30 @@ function ArcadeChassisSimulation.Step(vehicle: Model, dt: number)
 		end
 
 		totalForce -= upDir * (CONFIG.Downforce * chassis.AssemblyMass)
+
+		-- Estabilizador anti-vuelco: amortigua balanceos laterales/frontales bruscos
+		local ang = chassis.AssemblyAngularVelocity
+		chassis.AssemblyAngularVelocity = Vector3.new(ang.X * 0.80, ang.Y, ang.Z * 0.80)
+		state.FlippedSince = nil
 	else
-		chassis.AssemblyAngularVelocity *= 0.96
+		chassis.AssemblyAngularVelocity *= 0.94
+
+		-- Auto-enderezado automático si queda volcado o atascado inclinado más de 1.5s
+		if upDir.Y < 0.35 then
+			local now = os.clock()
+			if not state.FlippedSince then
+				state.FlippedSince = now
+			elseif now - state.FlippedSince > 1.5 then
+				local look = chassis.CFrame.LookVector
+				local yaw = math.atan2(-look.X, -look.Z)
+				chassis.CFrame = CFrame.new(chassis.Position + Vector3.new(0, 3.5, 0)) * CFrame.Angles(0, yaw, 0)
+				chassis.AssemblyLinearVelocity = Vector3.zero
+				chassis.AssemblyAngularVelocity = Vector3.zero
+				state.FlippedSince = nil
+			end
+		else
+			state.FlippedSince = nil
+		end
 	end
 
 	driveForce.Force = totalForce
