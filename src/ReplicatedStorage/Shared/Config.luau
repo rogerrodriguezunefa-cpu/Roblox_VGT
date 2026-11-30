@@ -21,11 +21,14 @@ Config.VEHICLE = {
 
 -- Configuración de Combate (Fase 2)
 Config.COMBAT = {
-	MG_DAMAGE = 10,          -- Daño por bala de la ametralladora
-	MG_FIRE_RATE = 0.12,     -- Segundos entre disparos (~8 disparos/seg)
-	MG_RANGE = 220,          -- Alcance máximo en studs
-	MG_SPREAD = 0.02,        -- Dispersión ligera estilo arcade
-	RESPAWN_DELAY = 3.5,     -- Segundos para reaparecer tras explotar
+	MG_DAMAGE = 4,               -- Daño reducido por bala para priorizar armas especiales/pickups
+	MG_FIRE_RATE = 0.12,         -- Segundos entre disparos (~8 disparos/seg)
+	MG_RANGE = 220,              -- Alcance máximo en studs
+	MG_SPREAD = 0.02,            -- Dispersión ligera estilo arcade
+	MG_HEAT_PER_SHOT = 7,        -- Calor ganado por cada disparo (0-100)
+	MG_COOL_RATE = 24,           -- Enfriamiento por segundo
+	MG_OVERHEAT_COOLDOWN = 2.6,  -- Segundos de bloqueo al sobrecalentarse
+	RESPAWN_DELAY = 3.5,         -- Segundos para reaparecer tras explotar
 }
 
 -- Configuración de Armas Especiales y Pickups (Fase 3 / Estilo Vigilante 8 PS1)

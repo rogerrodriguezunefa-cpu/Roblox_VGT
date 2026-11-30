@@ -161,6 +161,23 @@ local turboFillCorner = Instance.new("UICorner")
 turboFillCorner.CornerRadius = UDim.new(0, 4)
 turboFillCorner.Parent = turboFill
 
+local heatBg = Instance.new("Frame")
+heatBg.Name = "HeatBg"
+heatBg.Size = UDim2.new(1, -20, 0, 8)
+heatBg.Position = UDim2.new(0, 10, 0, 78)
+heatBg.BackgroundColor3 = Color3.fromRGB(40, 34, 34)
+heatBg.BorderSizePixel = 0
+heatBg.Parent = container
+Instance.new("UICorner", heatBg).CornerRadius = UDim.new(0, 3)
+
+local heatFill = Instance.new("Frame")
+heatFill.Name = "HeatFill"
+heatFill.Size = UDim2.fromScale(0, 1)
+heatFill.BackgroundColor3 = Color3.fromRGB(255, 165, 45)
+heatFill.BorderSizePixel = 0
+heatFill.Parent = heatBg
+Instance.new("UICorner", heatFill).CornerRadius = UDim.new(0, 3)
+
 local slotLabels: { TextButton } = {}
 for s = 1, 3 do
 	local slotLbl = Instance.new("TextButton")
@@ -1250,6 +1267,20 @@ RunService.RenderStepped:Connect(function(dt: number)
 		then Color3.fromRGB(255, 165, 50)
 		else Color3.fromRGB(60, 185, 255)
 
+	-- Actualizar barra de calor de la ametralladora
+	local nowHeat = Workspace:GetServerTimeNow()
+	local lastShotTime = (activeCar:GetAttribute("MGLastShotTime") :: number?) or 0
+	local rawHeat = (activeCar:GetAttribute("MGHeat") :: number?) or 0
+	local isOverheated = activeCar:GetAttribute("MGOverheated") == true
+	local overheatedUntil = (activeCar:GetAttribute("MGOverheatedUntil") :: number?) or 0
+	local displayHeat = if isOverheated and nowHeat < overheatedUntil
+		then 100
+		else math.max(0, rawHeat - math.max(0, nowHeat - lastShotTime) * Config.COMBAT.MG_COOL_RATE)
+	heatFill.Size = UDim2.fromScale(math.clamp(displayHeat / 100, 0, 1), 1)
+	heatFill.BackgroundColor3 = if isOverheated and nowHeat < overheatedUntil
+		then Color3.fromRGB(255, 45, 45)
+		else Color3.fromRGB(255, 165, 45)
+
 	local activeSlot = (activeCar:GetAttribute("ActiveSlot") :: number?) or 1
 	for s = 1, 3 do
 		local slotLbl = slotLabels[s]
@@ -1331,7 +1362,9 @@ RunService.RenderStepped:Connect(function(dt: number)
 		or touchFiring
 	if isFiring and not UserInputService:GetFocusedTextBox() then
 		local now = os.clock()
-		if now - lastFireClient >= Config.COMBAT.MG_FIRE_RATE then
+		local serverNow = Workspace:GetServerTimeNow()
+		local overheated = activeCar:GetAttribute("MGOverheated") == true and serverNow < ((activeCar:GetAttribute("MGOverheatedUntil") :: number?) or 0)
+		if not overheated and now - lastFireClient >= Config.COMBAT.MG_FIRE_RATE then
 			lastFireClient = now
 			firePrimary:FireServer(lockedTarget)
 		end

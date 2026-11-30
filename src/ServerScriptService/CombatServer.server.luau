@@ -263,6 +263,29 @@ firePrimary.OnServerEvent:Connect(function(player: Player, lockedTarget: Model?)
 		return
 	end
 
+	-- Control de recalentamiento de ametralladora
+	local now = Workspace:GetServerTimeNow()
+	local overheatedUntil = (shooterCar:GetAttribute("MGOverheatedUntil") :: number?) or 0
+	if now < overheatedUntil then
+		shooterCar:SetAttribute("MGOverheated", true)
+		return
+	elseif shooterCar:GetAttribute("MGOverheated") then
+		shooterCar:SetAttribute("MGOverheated", false)
+		shooterCar:SetAttribute("MGHeat", 0)
+	end
+
+	local lastShot = (shooterCar:GetAttribute("MGLastShotTime") :: number?) or now
+	local currentHeat = (shooterCar:GetAttribute("MGHeat") :: number?) or 0
+	local cooledHeat = math.max(0, currentHeat - (now - lastShot) * Config.COMBAT.MG_COOL_RATE)
+	local newHeat = math.min(100, cooledHeat + Config.COMBAT.MG_HEAT_PER_SHOT)
+	shooterCar:SetAttribute("MGHeat", newHeat)
+	shooterCar:SetAttribute("MGLastShotTime", now)
+
+	if newHeat >= 100 then
+		shooterCar:SetAttribute("MGOverheated", true)
+		shooterCar:SetAttribute("MGOverheatedUntil", now + Config.COMBAT.MG_OVERHEAT_COOLDOWN)
+	end
+
 	-- Alternar entre cañón izquierdo y derecho
 	barrelToggle[player] = not barrelToggle[player]
 	local barrelName = if barrelToggle[player] then "GunBarrelL" else "GunBarrelR"
@@ -466,6 +489,29 @@ local function dropMineAt(shooterCar: Model, attackerPlayer: Player, sideOffset:
 	local chassis = shooterCar.PrimaryPart
 	if not chassis then
 		return
+	end
+
+	-- Control de recalentamiento de ametralladora
+	local now = Workspace:GetServerTimeNow()
+	local overheatedUntil = (shooterCar:GetAttribute("MGOverheatedUntil") :: number?) or 0
+	if now < overheatedUntil then
+		shooterCar:SetAttribute("MGOverheated", true)
+		return
+	elseif shooterCar:GetAttribute("MGOverheated") then
+		shooterCar:SetAttribute("MGOverheated", false)
+		shooterCar:SetAttribute("MGHeat", 0)
+	end
+
+	local lastShot = (shooterCar:GetAttribute("MGLastShotTime") :: number?) or now
+	local currentHeat = (shooterCar:GetAttribute("MGHeat") :: number?) or 0
+	local cooledHeat = math.max(0, currentHeat - (now - lastShot) * Config.COMBAT.MG_COOL_RATE)
+	local newHeat = math.min(100, cooledHeat + Config.COMBAT.MG_HEAT_PER_SHOT)
+	shooterCar:SetAttribute("MGHeat", newHeat)
+	shooterCar:SetAttribute("MGLastShotTime", now)
+
+	if newHeat >= 100 then
+		shooterCar:SetAttribute("MGOverheated", true)
+		shooterCar:SetAttribute("MGOverheatedUntil", now + Config.COMBAT.MG_OVERHEAT_COOLDOWN)
 	end
 
 	local cfg = Config.WEAPONS.CATALOG.Mines
@@ -784,18 +830,20 @@ fireWeapon.OnServerEvent:Connect(function(player: Player, mountPointName: string
 	local chassis = shooterCar.PrimaryPart
 	local equipped = shooterCar:FindFirstChild("EquippedWeapons")
 	local mounted = equipped and equipped:FindFirstChild(if typeof(mountPointName) == "string" then mountPointName else "RoofMount") :: Model?
-	local originPos = if mounted and mounted.PrimaryPart
-		then mounted.PrimaryPart.Position
-		else getMountedMuzzle(shooterCar, "CannonMuzzle", Vector3.new(0, 3.2, -2.0))
+	if not mounted then
+		return
+	end
 
-	local ammo = if mounted then (mounted:GetAttribute("Ammo") :: number?) or 0 else 1
-	if mounted and ammo <= 0 then
+	local ammo = (mounted:GetAttribute("Ammo") :: number?) or 0
+	if ammo <= 0 then
 		mounted:Destroy()
 		return
 	end
-	if mounted then
-		mounted:SetAttribute("Ammo", ammo - 1)
-	end
+	mounted:SetAttribute("Ammo", ammo - 1)
+
+	local originPos = if mounted.PrimaryPart
+		then mounted.PrimaryPart.Position
+		else getMountedMuzzle(shooterCar, "CannonMuzzle", Vector3.new(0, 3.2, -2.0))
 
 	local validTarget = validateLockedTarget(shooterCar, targetVehicle)
 	local weaponId = if mounted then (mounted:GetAttribute("WeaponId") :: string?) or "MountedWeapon" else "MountedWeapon"
