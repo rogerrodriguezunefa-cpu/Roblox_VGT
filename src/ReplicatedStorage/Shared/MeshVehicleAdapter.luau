@@ -11,20 +11,25 @@ local MeshVehicleAdapter = {}
 
 -- Ajustes opcionales por vehículo (ej. si un .fbx entra rotado o requiere offset de asiento)
 export type MeshProfile = {
+	Scale: number?,
 	ForwardYawDeg: number?,
 	SeatOffset: Vector3?,
 	WheelRadius: number?,
 	SuspensionRestLength: number?,
 }
 
+local DEFAULT_MESH_SCALE = 1.38
+
 local MESH_PROFILES: { [string]: MeshProfile } = {
 	Glenn4x4 = {
+		Scale = 1.42,
 		ForwardYawDeg = 0,
-		SuspensionRestLength = 3.0,
+		SuspensionRestLength = 2.6,
 	},
 	Leprechaun = {
+		Scale = 1.38,
 		ForwardYawDeg = 0,
-		SuspensionRestLength = 2.4,
+		SuspensionRestLength = 2.2,
 	},
 }
 
@@ -99,6 +104,10 @@ function MeshVehicleAdapter.BuildFromMesh(
 
 	local profile = MESH_PROFILES[vehicleType] or {}
 	local meshClone = template:Clone()
+	local scaleFactor = profile.Scale or DEFAULT_MESH_SCALE
+	if meshClone:IsA("Model") and scaleFactor ~= 1 then
+		meshClone:ScaleTo(scaleFactor)
+	end
 
 	-- Si el template importado tiene un Model interno o es un Model directo, normalizarlo bajo Body
 	local bodyModel = Instance.new("Model")
@@ -125,11 +134,11 @@ function MeshVehicleAdapter.BuildFromMesh(
 	local chassis = Instance.new("Part")
 	chassis.Name = "Chassis"
 	chassis.Size = Vector3.new(
-		math.max(4.5, boxSize.X * 0.78),
-		math.max(1.5, boxSize.Y * 0.42),
-		math.max(9.0, boxSize.Z * 0.85)
+		math.max(4.5, boxSize.X * 0.76),
+		math.max(1.5, boxSize.Y * 0.34),
+		math.max(9.0, boxSize.Z * 0.82)
 	)
-	chassis.CFrame = CFrame.new(boxCF.Position) * spawnCFrame.Rotation
+	chassis.CFrame = CFrame.new(boxCF.Position + Vector3.new(0, 1.5, 0)) * spawnCFrame.Rotation
 	chassis.Anchored = false
 	chassis.CanCollide = true
 	chassis.Massless = false
@@ -172,9 +181,9 @@ function MeshVehicleAdapter.BuildFromMesh(
 			-- Estimar radio real de la rueda importada
 			wheelRadiusEstimate = math.max(1.0, math.max(child.Size.Y, child.Size.Z) * 0.5)
 
-			-- Guardar posición local relativa al chassis para ubicar el Spring arriba de la rueda
+			-- Guardar posición local relativa al chassis para ubicar el Spring justo en el anclaje de la rueda
 			local localPos = chassis.CFrame:PointToObjectSpace(child.Position)
-			foundSprings[info.Spring] = Vector3.new(localPos.X, math.max(-0.5, localPos.Y + 0.8), localPos.Z)
+			foundSprings[info.Spring] = Vector3.new(localPos.X, localPos.Y + wheelRadiusEstimate * 0.35, localPos.Z)
 		elseif name == "Cristales" then
 			setAllDescendantsPhysics(child, false, true, 0.45, Enum.Material.Glass)
 			child.Parent = bodyModel
@@ -277,7 +286,7 @@ function MeshVehicleAdapter.BuildFromMesh(
 	seat.MaxSpeed = maxSpeed
 	seat.Torque = Config.VEHICLE.TORQUE
 	seat.TurnSpeed = Config.VEHICLE.STEER_SPEED
-	local seatLocalPos = profile.SeatOffset or cabinCenterLocal or Vector3.new(0, 0.2, 0.5)
+	local seatLocalPos = profile.SeatOffset or (if cabinCenterLocal then Vector3.new(cabinCenterLocal.X, cabinCenterLocal.Y - boxSize.Y * 0.14, cabinCenterLocal.Z + 0.2) else Vector3.new(0, -boxSize.Y * 0.12, 0.4))
 	seat.CFrame = chassis.CFrame * CFrame.new(seatLocalPos)
 	seat.Parent = model
 	weldParts(chassis, seat)

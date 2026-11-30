@@ -122,7 +122,24 @@ function ArcadeChassisController.Attach(vehicle: Model, customConfig: ChassisCon
 	end
 
 	vehicle:SetAttribute("ArcadeChassisAttached", true)
-	local CONFIG = customConfig or getConfigForVehicle(vehicle)
+	local baseConfig = customConfig or getConfigForVehicle(vehicle)
+	local CONFIG: ChassisConfig = table.clone(baseConfig)
+	local meshWheelRadius = vehicle:GetAttribute("MeshWheelRadius")
+	if typeof(meshWheelRadius) == "number" then
+		CONFIG.WheelRadius = meshWheelRadius
+	end
+	local meshRestLength = vehicle:GetAttribute("MeshSuspensionRestLength")
+	if typeof(meshRestLength) == "number" then
+		CONFIG.SuspensionRestLength = meshRestLength
+	end
+
+	local steeringMotor = chassis:FindFirstChild("SteeringWheelMotor") :: Motor6D?
+	local brakeLights: { BasePart } = {}
+	for _, desc in ipairs(vehicle:GetDescendants()) do
+		if desc:IsA("BasePart") and desc:GetAttribute("IsBrakeLight") then
+			table.insert(brakeLights, desc)
+		end
+	end
 
 	local corners = {
 		{ name = "FL", att = springFL, wheel = wheelFL, isFront = true },
@@ -183,6 +200,20 @@ function ArcadeChassisController.Attach(vehicle: Model, customConfig: ChassisCon
 
 		currentSteer += (steer * math.rad(32) - currentSteer) * math.clamp(dt * 12, 0, 1)
 
+		-- Girar volante 3D y actualizar luces de freno si existen (modelos .fbx)
+		if steeringMotor then
+			steeringMotor.Transform = CFrame.Angles(0, 0, currentSteer * 2.2)
+		end
+		if #brakeLights > 0 then
+			local isBraking = throttle < -0.05 or isDrifting
+			local lightColor = if isBraking then Color3.fromRGB(255, 35, 35) else Color3.fromRGB(140, 20, 20)
+			for _, lightPart in ipairs(brakeLights) do
+				if lightPart.Color ~= lightColor then
+					lightPart.Color = lightColor
+				end
+			end
+		end
+
 		local forwardDir = chassis.CFrame.LookVector
 		local rightDir = chassis.CFrame.RightVector
 		local upDir = chassis.CFrame.UpVector
@@ -205,12 +236,15 @@ function ArcadeChassisController.Attach(vehicle: Model, customConfig: ChassisCon
 				local distance = result.Distance - CONFIG.WheelRadius
 				local compression = math.clamp(CONFIG.SuspensionRestLength - distance, 0, CONFIG.SuspensionRestLength)
 
-				-- Ley de Hooke + Amortiguador: F = (k * x) + (d * dx/dt)
+				-- Ley de Hooke calibrada a workspace.Gravity para sostener la carrocería sobre las ruedas
 				local springVelocity = (compression - previousCompression[corner.name]) / dt
-				local springForce = (compression * CONFIG.SpringStiffness) + (springVelocity * CONFIG.SpringDamping)
 				previousCompression[corner.name] = compression
 
-				local forceAtPoint = upDir * math.max(0, springForce) * chassis.AssemblyMass * 0.25
+				local weightPerWheel = chassis.AssemblyMass * workspace.Gravity * 0.25
+				local restCompression = math.max(0.4, CONFIG.SuspensionRestLength * 0.45)
+				local stiffnessForce = (compression / restCompression) * weightPerWheel * (CONFIG.SpringStiffness / 180)
+				local dampingForce = springVelocity * CONFIG.SpringDamping * chassis.AssemblyMass * 0.08
+				local forceAtPoint = upDir * math.max(0, stiffnessForce + dampingForce)
 				chassis:ApplyImpulseAtPosition(forceAtPoint * dt, origin)
 
 				wheelTargetPos = result.Position + (upDir * CONFIG.WheelRadius)
