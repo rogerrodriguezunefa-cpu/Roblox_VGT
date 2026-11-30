@@ -1,0 +1,293 @@
+--!strict
+-- ReplicatedStorage/Shared/MeshVehicleAdapter.luau
+-- Adaptador modular para vehículos importados desde Blender (.fbx -> Import 3D en ReplicatedStorage/VehicleMeshes).
+-- Configura jerarquía estándar: Carroceria, Cabina_Interior, Cristales, Faros_Delanteros, Luces_Traseras,
+-- Rueda_FL/FR/RL/RR y Volante, conectándolos con ArcadeChassisController, WeaponMountService y VehicleHealthService.
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Config = require(script.Parent:WaitForChild("Config"))
+
+local MeshVehicleAdapter = {}
+
+-- Ajustes opcionales por vehículo (ej. si un .fbx entra rotado o requiere offset de asiento)
+export type MeshProfile = {
+	ForwardYawDeg: number?,
+	SeatOffset: Vector3?,
+	WheelRadius: number?,
+	SuspensionRestLength: number?,
+}
+
+local MESH_PROFILES: { [string]: MeshProfile } = {
+	Glenn4x4 = {
+		ForwardYawDeg = 0,
+		SuspensionRestLength = 3.0,
+	},
+	Leprechaun = {
+		ForwardYawDeg = 0,
+		SuspensionRestLength = 2.4,
+	},
+}
+
+local function getVehicleMeshesFolder(): Folder?
+	local folder = ReplicatedStorage:FindFirstChild("VehicleMeshes")
+	if folder and folder:IsA("Folder") then
+		return folder
+	end
+	return nil
+end
+
+function MeshVehicleAdapter.HasMeshTemplate(vehicleType: string): boolean
+	local folder = getVehicleMeshesFolder()
+	if not folder then
+		return false
+	end
+	return folder:FindFirstChild(vehicleType) ~= nil
+end
+
+local function weldParts(partA: BasePart, partB: BasePart): WeldConstraint
+	local weld = Instance.new("WeldConstraint")
+	weld.Part0 = partA
+	weld.Part1 = partB
+	weld.Parent = partA
+	return weld
+end
+
+local function setAllDescendantsPhysics(root: Instance, canCollide: boolean, massless: boolean, transparency: number?, material: Enum.Material?, color: Color3?)
+	if root:IsA("BasePart") then
+		root.Anchored = false
+		root.CanCollide = canCollide
+		root.Massless = massless
+		if transparency ~= nil then
+			root.Transparency = transparency
+		end
+		if material ~= nil then
+			root.Material = material
+		end
+		if color ~= nil then
+			root.Color = color
+		end
+	end
+	for _, desc in ipairs(root:GetDescendants()) do
+		if desc:IsA("BasePart") then
+			desc.Anchored = false
+			desc.CanCollide = canCollide
+			desc.Massless = massless
+			if transparency ~= nil then
+				desc.Transparency = transparency
+			end
+			if material ~= nil then
+				desc.Material = material
+			end
+			if color ~= nil then
+				desc.Color = color
+			end
+		end
+	end
+end
+
+function MeshVehicleAdapter.BuildFromMesh(
+	vehicleType: string,
+	model: Model,
+	spawnCFrame: CFrame,
+	maxSpeed: number
+): (BasePart?, VehicleSeat?)
+	local folder = getVehicleMeshesFolder()
+	local template = folder and folder:FindFirstChild(vehicleType)
+	if not template then
+		return nil, nil
+	end
+
+	local profile = MESH_PROFILES[vehicleType] or {}
+	local meshClone = template:Clone()
+
+	-- Si el template importado tiene un Model interno o es un Model directo, normalizarlo bajo Body
+	local bodyModel = Instance.new("Model")
+	bodyModel.Name = "Body"
+	bodyModel.Parent = model
+
+	local yawRad = math.rad(profile.ForwardYawDeg or 0)
+	local targetPivot = spawnCFrame * CFrame.Angles(0, yawRad, 0)
+	if meshClone:IsA("Model") then
+		meshClone:PivotTo(targetPivot)
+	elseif meshClone:IsA("BasePart") then
+		meshClone.CFrame = targetPivot
+	end
+
+	-- Calcular BoundingBox del vehículo importado para dimensionar el Chassis invisible
+	local boxCF, boxSize: Vector3
+	if meshClone:IsA("Model") then
+		boxCF, boxSize = meshClone:GetBoundingBox()
+	else
+		local bp = meshClone :: BasePart
+		boxCF, boxSize = bp.CFrame, bp.Size
+	end
+
+	local chassis = Instance.new("Part")
+	chassis.Name = "Chassis"
+	chassis.Size = Vector3.new(
+		math.max(4.5, boxSize.X * 0.78),
+		math.max(1.5, boxSize.Y * 0.42),
+		math.max(9.0, boxSize.Z * 0.85)
+	)
+	chassis.CFrame = CFrame.new(boxCF.Position) * spawnCFrame.Rotation
+	chassis.Anchored = false
+	chassis.CanCollide = true
+	chassis.Massless = false
+	chassis.Transparency = 1
+	chassis.CustomPhysicalProperties = PhysicalProperties.new(1.5, 0.3, 0.1, 1, 1)
+	chassis.Parent = model
+	model.PrimaryPart = chassis
+
+	-- Carpetas estándar requeridas por ArcadeChassisController y VehicleHealthService
+	local wheelsFolder = Instance.new("Folder")
+	wheelsFolder.Name = "Wheels"
+	wheelsFolder.Parent = model
+
+	local detachableFolder = Instance.new("Folder")
+	detachableFolder.Name = "DetachableParts"
+	detachableFolder.Parent = model
+
+	-- Mover los hijos del mesh importado a su lugar correspondiente
+	local wheelMap = {
+		Rueda_FL = { Name = "WheelFL", Spring = "SpringFL", DefaultPos = Vector3.new(-boxSize.X * 0.42, -boxSize.Y * 0.25, -boxSize.Z * 0.34) },
+		Rueda_FR = { Name = "WheelFR", Spring = "SpringFR", DefaultPos = Vector3.new(boxSize.X * 0.42, -boxSize.Y * 0.25, -boxSize.Z * 0.34) },
+		Rueda_RL = { Name = "WheelRL", Spring = "SpringRL", DefaultPos = Vector3.new(-boxSize.X * 0.42, -boxSize.Y * 0.25, boxSize.Z * 0.34) },
+		Rueda_RR = { Name = "WheelRR", Spring = "SpringRR", DefaultPos = Vector3.new(boxSize.X * 0.42, -boxSize.Y * 0.25, boxSize.Z * 0.34) },
+	}
+
+	local foundSprings: { [string]: Vector3 } = {}
+	local cabinCenterLocal: Vector3? = nil
+	local wheelRadiusEstimate = profile.WheelRadius or 1.4
+
+	local childrenToProcess = if meshClone:IsA("Model") then meshClone:GetChildren() else { meshClone }
+	for _, child in ipairs(childrenToProcess) do
+		local name = child.Name
+
+		if wheelMap[name] and child:IsA("BasePart") then
+			local info = wheelMap[name]
+			setAllDescendantsPhysics(child, false, true)
+			child.Name = info.Name
+			child.Parent = wheelsFolder
+
+			-- Estimar radio real de la rueda importada
+			wheelRadiusEstimate = math.max(1.0, math.max(child.Size.Y, child.Size.Z) * 0.5)
+
+			-- Guardar posición local relativa al chassis para ubicar el Spring arriba de la rueda
+			local localPos = chassis.CFrame:PointToObjectSpace(child.Position)
+			foundSprings[info.Spring] = Vector3.new(localPos.X, math.max(-0.5, localPos.Y + 0.8), localPos.Z)
+		elseif name == "Cristales" then
+			setAllDescendantsPhysics(child, false, true, 0.45, Enum.Material.Glass)
+			child.Parent = bodyModel
+			if child:IsA("BasePart") then
+				weldParts(chassis, child)
+			else
+				for _, bp in ipairs(child:GetDescendants()) do
+					if bp:IsA("BasePart") then
+						weldParts(chassis, bp)
+					end
+				end
+			end
+		elseif name == "Faros_Delanteros" then
+			setAllDescendantsPhysics(child, false, true, nil, Enum.Material.Neon, Color3.fromRGB(255, 245, 200))
+			child.Parent = bodyModel
+			if child:IsA("BasePart") then
+				weldParts(chassis, child)
+				local spot = Instance.new("SpotLight")
+				spot.Face = Enum.NormalId.Front
+				spot.Range = 55
+				spot.Brightness = 2
+				spot.Angle = 60
+				spot.Color = Color3.fromRGB(255, 245, 210)
+				spot.Parent = child
+			end
+		elseif name == "Luces_Traseras" then
+			setAllDescendantsPhysics(child, false, true, nil, Enum.Material.Neon, Color3.fromRGB(140, 20, 20))
+			child:SetAttribute("IsBrakeLight", true)
+			child.Parent = bodyModel
+			if child:IsA("BasePart") then
+				weldParts(chassis, child)
+			end
+		elseif name == "Volante" and child:IsA("BasePart") then
+			setAllDescendantsPhysics(child, false, true)
+			child.Parent = bodyModel
+			-- Usar Motor6D para permitir rotación visual del volante al doblar
+			local motor = Instance.new("Motor6D")
+			motor.Name = "SteeringWheelMotor"
+			motor.Part0 = chassis
+			motor.Part1 = child
+			motor.C0 = chassis.CFrame:ToObjectSpace(child.CFrame)
+			motor.C1 = CFrame.new()
+			motor.Parent = chassis
+		else
+			-- Carroceria, Cabina_Interior y cualquier subpieza adicional
+			setAllDescendantsPhysics(child, false, true)
+			child.Parent = bodyModel
+
+			if name == "Cabina_Interior" then
+				local cabPos = if child:IsA("BasePart") then child.Position elseif child:IsA("Model") then child:GetPivot().Position else chassis.Position
+				cabinCenterLocal = chassis.CFrame:PointToObjectSpace(cabPos)
+			end
+
+			if child:IsA("BasePart") then
+				weldParts(chassis, child)
+			else
+				for _, bp in ipairs(child:GetDescendants()) do
+					if bp:IsA("BasePart") then
+						weldParts(chassis, bp)
+					end
+				end
+			end
+		end
+	end
+
+	if meshClone:IsA("Model") then
+		meshClone:Destroy()
+	end
+
+	-- Crear los 4 Attachments de suspensión (SpringFL..RR)
+	for _, info in pairs(wheelMap) do
+		local att = Instance.new("Attachment")
+		att.Name = info.Spring
+		att.Position = foundSprings[info.Spring] or info.DefaultPos
+		att.Parent = chassis
+	end
+
+	-- Crear los 5 puntos de montaje de armas ajustados al bounding box del modelo .fbx
+	local mountPoints = {
+		{ Name = "RoofMount", Pos = Vector3.new(0, boxSize.Y * 0.52, 0) },
+		{ Name = "LeftSideMount", Pos = Vector3.new(-boxSize.X * 0.54, 0.2, 0) },
+		{ Name = "RightSideMount", Pos = Vector3.new(boxSize.X * 0.54, 0.2, 0) },
+		{ Name = "FrontMount", Pos = Vector3.new(0, 0, -boxSize.Z * 0.52) },
+		{ Name = "RearMount", Pos = Vector3.new(0, 0, boxSize.Z * 0.52) },
+	}
+	for _, mp in ipairs(mountPoints) do
+		local att = Instance.new("Attachment")
+		att.Name = mp.Name
+		att.Position = mp.Pos
+		att.Parent = chassis
+	end
+
+	-- Asiento del conductor dentro de Cabina_Interior
+	local seat = Instance.new("VehicleSeat")
+	seat.Name = "DriverSeat"
+	seat.Size = Vector3.new(2, 1, 2)
+	seat.Transparency = 1
+	seat.CanCollide = false
+	seat.HeadsUpDisplay = false
+	seat.MaxSpeed = maxSpeed
+	seat.Torque = Config.VEHICLE.TORQUE
+	seat.TurnSpeed = Config.VEHICLE.STEER_SPEED
+	local seatLocalPos = profile.SeatOffset or cabinCenterLocal or Vector3.new(0, 0.2, 0.5)
+	seat.CFrame = chassis.CFrame * CFrame.new(seatLocalPos)
+	seat.Parent = chassis
+	weldParts(chassis, seat)
+
+	model:SetAttribute("MeshWheelRadius", wheelRadiusEstimate)
+	if profile.SuspensionRestLength then
+		model:SetAttribute("MeshSuspensionRestLength", profile.SuspensionRestLength)
+	end
+
+	return chassis, seat
+end
+
+return MeshVehicleAdapter
