@@ -94,26 +94,128 @@ local function giveWeaponToCar(car: Model, weaponId: string)
 	car:SetAttribute("Slot" .. activeSlot .. "Ammo", cfg.Ammo)
 end
 
+local function addVisualPart(model: Model, size: Vector3, offset: CFrame, color: Color3, material: Enum.Material?, shape: Enum.PartType?, transparency: number?): Part
+	local p = Instance.new("Part")
+	p.Size = size
+	p.Color = color
+	p.Material = material or Enum.Material.Plastic
+	p.Shape = shape or Enum.PartType.Block
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.Transparency = transparency or 0
+	p:SetAttribute("OrigTransparency", p.Transparency)
+	p.CFrame = offset
+	p.Parent = model
+	return p
+end
+
+local function buildPickupVisual(pickupType: PickupType, color: Color3, centerPos: Vector3): Model
+	local visual = Instance.new("Model")
+	visual.Name = "VisualModel"
+	local root = addVisualPart(visual, Vector3.new(0.2, 0.2, 0.2), CFrame.new(centerPos), color, Enum.Material.SmoothPlastic, Enum.PartType.Block, 1)
+	root.Name = "Pivot"
+	visual.PrimaryPart = root
+
+	local base = CFrame.new(centerPos)
+	if pickupType == "Repair" then
+		-- Cruz médica 3D verde/blanca flotante
+		addVisualPart(visual, Vector3.new(3.2, 1.0, 1.0), base, Color3.fromRGB(90, 245, 130), Enum.Material.Neon)
+		addVisualPart(visual, Vector3.new(1.0, 3.2, 1.0), base, Color3.fromRGB(90, 245, 130), Enum.Material.Neon)
+		addVisualPart(visual, Vector3.new(3.6, 3.6, 0.5), base, Color3.fromRGB(240, 250, 245), Enum.Material.Glass, Enum.PartType.Cylinder, 0.65)
+	elseif pickupType == "SpecialCrate" then
+		-- Caja verde militar 3D con franjas doradas
+		addVisualPart(visual, Vector3.new(3.2, 2.6, 3.2), base, Color3.fromRGB(40, 165, 65), Enum.Material.Metal)
+		addVisualPart(visual, Vector3.new(3.4, 0.45, 3.4), base * CFrame.new(0, 0.7, 0), Color3.fromRGB(245, 215, 65), Enum.Material.Neon)
+		addVisualPart(visual, Vector3.new(3.4, 0.45, 3.4), base * CFrame.new(0, -0.7, 0), Color3.fromRGB(245, 215, 65), Enum.Material.Neon)
+	elseif pickupType == "Interceptor" then
+		-- Misil 3D estilizado con aletas y punta amarilla
+		addVisualPart(visual, Vector3.new(0.95, 0.95, 3.6), base * CFrame.Angles(0, math.rad(90), 0), Color3.fromRGB(210, 215, 225), Enum.Material.Metal, Enum.PartType.Cylinder)
+		addVisualPart(visual, Vector3.new(1.0, 1.0, 1.1), base * CFrame.new(0, 0, -2.0) * CFrame.Angles(0, math.rad(90), 0), Color3.fromRGB(255, 105, 55), Enum.Material.Neon, Enum.PartType.Cylinder)
+		addVisualPart(visual, Vector3.new(2.2, 0.2, 1.0), base * CFrame.new(0, 0, 1.2), Color3.fromRGB(245, 200, 45))
+		addVisualPart(visual, Vector3.new(0.2, 2.2, 1.0), base * CFrame.new(0, 0, 1.2), Color3.fromRGB(245, 200, 45))
+	elseif pickupType == "Rockets" then
+		-- Pod lanzacohetes 3D con 4 tubos
+		addVisualPart(visual, Vector3.new(2.6, 2.0, 2.8), base, Color3.fromRGB(70, 75, 85), Enum.Material.Metal)
+		for _, off in ipairs({ Vector3.new(-0.6, 0.45, -1.4), Vector3.new(0.6, 0.45, -1.4), Vector3.new(-0.6, -0.45, -1.4), Vector3.new(0.6, -0.45, -1.4) }) do
+			addVisualPart(visual, Vector3.new(0.65, 0.65, 0.5), base * CFrame.new(off) * CFrame.Angles(0, math.rad(90), 0), Color3.fromRGB(255, 165, 45), Enum.Material.Neon, Enum.PartType.Cylinder)
+		end
+	elseif pickupType == "Mortar" then
+		-- Proyectil de mortero 3D morado/plateado
+		addVisualPart(visual, Vector3.new(1.8, 1.8, 3.2), base * CFrame.Angles(math.rad(25), 0, 0), Color3.fromRGB(165, 170, 185), Enum.Material.Metal, Enum.PartType.Cylinder)
+		addVisualPart(visual, Vector3.new(2.0, 2.0, 0.7), base * CFrame.Angles(math.rad(25), 0, 0) * CFrame.new(0, 0, -1.4), Color3.fromRGB(190, 95, 255), Enum.Material.Neon, Enum.PartType.Cylinder)
+	elseif pickupType == "Cannon" then
+		-- Cañón pesado 3D con boca brillante celeste
+		addVisualPart(visual, Vector3.new(1.6, 1.4, 2.4), base, Color3.fromRGB(75, 85, 105), Enum.Material.Metal)
+		addVisualPart(visual, Vector3.new(0.85, 0.85, 2.8), base * CFrame.new(0, 0.1, -1.8), Color3.fromRGB(35, 38, 45), Enum.Material.Metal)
+		addVisualPart(visual, Vector3.new(1.0, 1.0, 0.55), base * CFrame.new(0, 0.1, -3.2), Color3.fromRGB(85, 195, 255), Enum.Material.Neon)
+	else -- Mines
+		-- Mina terrestre 3D con púas y núcleo ámbar
+		addVisualPart(visual, Vector3.new(0.9, 3.0, 3.0), base * CFrame.Angles(0, 0, math.rad(90)), Color3.fromRGB(55, 58, 65), Enum.Material.Metal, Enum.PartType.Cylinder)
+		addVisualPart(visual, Vector3.new(1.1, 1.3, 1.3), base * CFrame.Angles(0, 0, math.rad(90)), Color3.fromRGB(255, 195, 45), Enum.Material.Neon, Enum.PartType.Cylinder)
+		for a = 0, 3 do
+			local ang = math.rad(a * 90)
+			addVisualPart(visual, Vector3.new(0.45, 0.45, 3.8), base * CFrame.Angles(0, ang, 0), Color3.fromRGB(210, 215, 220), Enum.Material.Metal)
+		end
+	end
+
+	return visual
+end
+
+local function setVisualVisible(visual: Model, ring: Part, visible: boolean)
+	ring.Transparency = if visible then 0.35 else 1
+	for _, desc in ipairs(visual:GetDescendants()) do
+		if desc:IsA("BasePart") then
+			if visible then
+				desc.Transparency = (desc:GetAttribute("OrigTransparency") :: number?) or 0
+			else
+				desc.Transparency = 1
+			end
+		end
+	end
+end
+
 local function createPickup(pickupType: PickupType, position: Vector3)
 	local style = STYLES[pickupType]
 
 	local pad = Instance.new("Part")
 	pad.Name = "Pickup_" .. pickupType
-	pad.Size = Vector3.new(4.2, 4.2, 4.2)
+	pad.Size = Vector3.new(6.0, 6.0, 6.0)
 	pad.CFrame = CFrame.new(position)
 	pad.Anchored = true
 	pad.CanCollide = false
-	pad.Material = Enum.Material.Neon
-	pad.Color = style.Color
+	pad.Transparency = 1
 	pad:SetAttribute("PickupType", pickupType)
 	pad:SetAttribute("Available", true)
 	pad:SetAttribute("BaseY", position.Y)
 	pad.Parent = pickupFolder
 
+	-- Anillo luminoso en el suelo para marcar el checkpoint
+	local baseRing = Instance.new("Part")
+	baseRing.Name = "BaseRing"
+	baseRing.Shape = Enum.PartType.Cylinder
+	baseRing.Size = Vector3.new(0.25, 6.5, 6.5)
+	baseRing.CFrame = CFrame.new(position.X, math.max(0.2, position.Y - 3.2), position.Z) * CFrame.Angles(0, 0, math.rad(90))
+	baseRing.Anchored = true
+	baseRing.CanCollide = false
+	baseRing.CanQuery = false
+	baseRing.CanTouch = false
+	baseRing.Material = Enum.Material.Neon
+	baseRing.Color = style.Color
+	baseRing.Transparency = 0.35
+	baseRing.Parent = pad
+
+	-- Modelo 3D giratorio de arma/reparación
+	local visualModel = buildPickupVisual(pickupType, style.Color, position)
+	visualModel.Parent = pad
+
 	local billboard = Instance.new("BillboardGui")
 	billboard.Name = "LabelGui"
 	billboard.Size = UDim2.new(0, 128, 0, 28)
-	billboard.StudsOffset = Vector3.new(0, 4.2, 0)
+	billboard.StudsOffset = Vector3.new(0, 4.8, 0)
 	billboard.AlwaysOnTop = true
 	billboard.Adornee = pad
 	billboard.Parent = pad
@@ -160,13 +262,13 @@ local function createPickup(pickupType: PickupType, position: Vector3)
 
 		if consumed then
 			pad:SetAttribute("Available", false)
-			pad.Transparency = 1
+			setVisualVisible(visualModel, baseRing, false)
 			billboard.Enabled = false
 
 			task.delay(Config.WEAPONS.PICKUP_RESPAWN, function()
 				if pad.Parent then
 					pad:SetAttribute("Available", true)
-					pad.Transparency = 0
+					setVisualVisible(visualModel, baseRing, true)
 					billboard.Enabled = true
 				end
 			end)
@@ -200,15 +302,17 @@ for _, item in ipairs(spawnLayout) do
 	createPickup(item.Type, item.Pos)
 end
 
--- Animación de giro y flotación
+-- Animación de giro y flotación de los modelos 3D de armas
 RunService.Heartbeat:Connect(function()
 	local t = os.clock()
 	for i, pad in ipairs(activePads) do
 		if pad.Parent and pad:GetAttribute("Available") then
 			local baseY = (pad:GetAttribute("BaseY") :: number?) or 4.5
-			local bob = math.sin(t * 2.5 + i) * 0.6
-			pad.CFrame = CFrame.new(pad.Position.X, baseY + bob, pad.Position.Z)
-				* CFrame.Angles(0, t * 2.0, math.rad(25))
+			local bob = math.sin(t * 2.5 + i) * 0.65
+			local visual = pad:FindFirstChild("VisualModel")
+			if visual and visual:IsA("Model") then
+				visual:PivotTo(CFrame.new(pad.Position.X, baseY + bob, pad.Position.Z) * CFrame.Angles(0, t * 2.1, math.rad(14)))
+			end
 		end
 	end
 end)
