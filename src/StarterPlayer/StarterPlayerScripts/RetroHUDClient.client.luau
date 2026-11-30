@@ -58,13 +58,14 @@ local function createRetroFrame(name: string, size: UDim2, pos: UDim2, anchor: V
 	return frame
 end
 
--- PANEL INFERIOR IZQUIERDO (PC/Consola) o SUPERIOR IZQUIERDO COMPACTO (Mobile, sin tapar joystick)
+-- PANEL INFERIOR IZQUIERDO (oculto por defecto para no duplicar/tapar el HUD unificado de VehicleClient)
 local statsPanel = createRetroFrame(
 	"StatsPanel",
 	if isTouch then UDim2.new(0, 178, 0, 74) else UDim2.new(0, 260, 0, 105),
 	if isTouch then UDim2.new(0, 10, 0, 152) else UDim2.new(0, 182, 1, -20),
 	if isTouch then Vector2.new(0, 0) else Vector2.new(0, 1)
 )
+statsPanel.Visible = false
 
 local vehicleNameLabel = Instance.new("TextLabel")
 vehicleNameLabel.Size = UDim2.new(1, -20, 0, 24)
@@ -112,13 +113,14 @@ speedLabel.TextXAlignment = Enum.TextXAlignment.Left
 speedLabel.Text = "000 MPH"
 speedLabel.Parent = statsPanel
 
--- PANEL DE ARMAS: Encima del HUD derecho en PC/Consola, o debajo del HUD derecho en Mobile (tocable)
+-- PANEL DE ARMAS (oculto por defecto; VehicleClient renderiza el panel unificado de combate)
 local weaponsPanel = createRetroFrame(
 	"WeaponsPanel",
 	if isTouch then UDim2.new(0, 190, 0, 84) else UDim2.new(0, 270, 0, 105),
 	if isTouch then UDim2.new(1, -10, 0, 186) else UDim2.new(1, -20, 1, -200),
 	if isTouch then Vector2.new(1, 0) else Vector2.new(1, 1)
 )
+weaponsPanel.Visible = false
 
 local currentScreenTarget: Model? = nil
 
@@ -157,8 +159,8 @@ local specialSlotLabel = specialSlotBtn:FindFirstChildOfClass("TextLabel") :: Te
 local leftSlotLabel = leftSlotBtn:FindFirstChildOfClass("TextLabel") :: TextLabel
 local rightSlotLabel = rightSlotBtn:FindFirstChildOfClass("TextLabel") :: TextLabel
 
--- Botón táctil de Derrape (solo Mobile)
-if isTouch then
+-- Botón táctil de Derrape (gestionado en VehicleClient TouchControls para evitar duplicados)
+if false and isTouch then
 	local driftBtn = Instance.new("TextButton")
 	driftBtn.Name = "MobileDriftButton"
 	driftBtn.Size = UDim2.new(0, 82, 0, 34)

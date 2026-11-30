@@ -82,8 +82,14 @@ container.BackgroundTransparency = 0.25
 container.Parent = screenGui
 
 local panelCorner = Instance.new("UICorner")
-panelCorner.CornerRadius = UDim.new(0, 8)
+panelCorner.CornerRadius = UDim.new(0, 10)
 panelCorner.Parent = container
+
+local panelStroke = Instance.new("UIStroke")
+panelStroke.Color = Color3.fromRGB(245, 125, 25)
+panelStroke.Thickness = 1.6
+panelStroke.Transparency = 0.35
+panelStroke.Parent = container
 
 local speedLabel = Instance.new("TextLabel")
 speedLabel.Name = "SpeedLabel"
@@ -182,20 +188,27 @@ for s = 1, 3 do
 	slotLabels[s] = slotLbl
 end
 
-local exclusiveLabel = Instance.new("TextLabel")
+local exclusiveLabel = Instance.new("TextButton")
 exclusiveLabel.Name = "ExclusiveLabel"
-exclusiveLabel.Size = UDim2.new(1, -20, 0, 24)
-exclusiveLabel.Position = UDim2.new(0, 10, 0, 110)
-exclusiveLabel.BackgroundColor3 = Color3.fromRGB(24, 38, 30)
-exclusiveLabel.BackgroundTransparency = 0.2
+exclusiveLabel.AutoButtonColor = true
+exclusiveLabel.Size = UDim2.new(1, -20, 0, 26)
+exclusiveLabel.Position = UDim2.new(0, 10, 0, 108)
+exclusiveLabel.BackgroundColor3 = Color3.fromRGB(24, 42, 32)
+exclusiveLabel.BackgroundTransparency = 0.15
 exclusiveLabel.Font = Enum.Font.GothamBlack
 exclusiveLabel.TextColor3 = Color3.fromRGB(80, 240, 120)
 exclusiveLabel.TextSize = 13
 exclusiveLabel.Text = "[X] ESPECIAL: 0 (Caja Verde)"
 exclusiveLabel.Parent = container
 
+exclusiveLabel.MouseButton1Click:Connect(function()
+	if activeCar then
+		fireExclusiveSpecial:FireServer(lockedTarget)
+	end
+end)
+
 local exCorner = Instance.new("UICorner")
-exCorner.CornerRadius = UDim.new(0, 4)
+exCorner.CornerRadius = UDim.new(0, 6)
 exCorner.Parent = exclusiveLabel
 
 local controlsHint = Instance.new("TextLabel")
@@ -207,7 +220,7 @@ controlsHint.Font = Enum.Font.Gotham
 controlsHint.TextColor3 = Color3.fromRGB(200, 205, 215)
 controlsHint.TextXAlignment = Enum.TextXAlignment.Left
 controlsHint.TextSize = 10
-controlsHint.Text = "1-3: Arma | Q: Disparar | X: Especial | R: Enderezar"
+controlsHint.Text = "1-3: Arma | Q: Disparar | X: Esp | Clic Der/C: Cam 360°"
 controlsHint.Visible = not isTouch
 controlsHint.Parent = container
 
@@ -283,8 +296,8 @@ local touchTurbo = false
 
 local touchPanel = Instance.new("Frame")
 touchPanel.Name = "TouchControls"
-touchPanel.Size = UDim2.new(0, 204, 0, 128)
-touchPanel.Position = UDim2.new(1, -304, 1, -138)
+touchPanel.Size = UDim2.new(0, 232, 0, 148)
+touchPanel.Position = UDim2.new(1, -242, 1, -158)
 touchPanel.BackgroundTransparency = 1
 touchPanel.Visible = isTouch
 touchPanel.Parent = screenGui
@@ -295,7 +308,7 @@ local function makeTouchBtn(name: string, text: string, pos: UDim2, size: UDim2,
 	btn.Size = size
 	btn.Position = pos
 	btn.BackgroundColor3 = color
-	btn.BackgroundTransparency = 0.18
+	btn.BackgroundTransparency = 0.14
 	btn.Font = Enum.Font.GothamBlack
 	btn.TextColor3 = Color3.fromRGB(255, 255, 255)
 	btn.TextScaled = true
@@ -305,10 +318,16 @@ local function makeTouchBtn(name: string, text: string, pos: UDim2, size: UDim2,
 	local c = Instance.new("UICorner")
 	c.CornerRadius = UDim.new(0, 12)
 	c.Parent = btn
+
+	local s = Instance.new("UIStroke")
+	s.Color = Color3.fromRGB(255, 255, 255)
+	s.Transparency = 0.72
+	s.Thickness = 1.5
+	s.Parent = btn
 	return btn
 end
 
-local btnFire = makeTouchBtn("BtnFire", "FIRE", UDim2.new(0, 108, 0, 60), UDim2.new(0, 92, 0, 62), Color3.fromRGB(220, 65, 50))
+local btnFire = makeTouchBtn("BtnFire", "FIRE", UDim2.new(0, 98, 0, 74), UDim2.new(0, 130, 0, 68), Color3.fromRGB(220, 65, 50))
 btnFire.MouseButton1Down:Connect(function()
 	touchFiring = true
 end)
@@ -319,7 +338,45 @@ btnFire.MouseLeave:Connect(function()
 	touchFiring = false
 end)
 
-local btnTurbo = makeTouchBtn("BtnTurbo", "TURBO", UDim2.new(0, 136, 0, 4), UDim2.new(0, 64, 0, 48), Color3.fromRGB(45, 160, 240))
+local btnWpn = makeTouchBtn("BtnWpn", "ARMA", UDim2.new(0, 4, 0, 74), UDim2.new(0, 86, 0, 68), Color3.fromRGB(235, 145, 35))
+btnWpn.MouseButton1Click:Connect(function()
+	if activeCar then
+		fireSpecial:FireServer(false, lockedTarget)
+	end
+end)
+
+local btnSpec = makeTouchBtn("BtnSpec", "ESP", UDim2.new(0, 4, 0, 16), UDim2.new(0, 52, 0, 48), Color3.fromRGB(55, 195, 95))
+btnSpec.MouseButton1Click:Connect(function()
+	if activeCar then
+		fireExclusiveSpecial:FireServer(lockedTarget)
+	end
+end)
+
+local btnDrift = makeTouchBtn("BtnDrift", "DRIFT", UDim2.new(0, 62, 0, 16), UDim2.new(0, 56, 0, 48), Color3.fromRGB(245, 125, 25))
+btnDrift.MouseButton1Down:Connect(function()
+	if activeSeat then
+		activeSeat:SetAttribute("IsDrifting", true)
+	end
+end)
+btnDrift.MouseButton1Up:Connect(function()
+	if activeSeat then
+		activeSeat:SetAttribute("IsDrifting", false)
+	end
+end)
+btnDrift.TouchEnded:Connect(function()
+	if activeSeat then
+		activeSeat:SetAttribute("IsDrifting", false)
+	end
+end)
+
+local btnFlip = makeTouchBtn("BtnFlip", "FLIP", UDim2.new(0, 124, 0, 16), UDim2.new(0, 48, 0, 48), Color3.fromRGB(95, 105, 125))
+btnFlip.MouseButton1Click:Connect(function()
+	if activeCar then
+		flipRemote:FireServer()
+	end
+end)
+
+local btnTurbo = makeTouchBtn("BtnTurbo", "TURBO", UDim2.new(0, 178, 0, 16), UDim2.new(0, 50, 0, 48), Color3.fromRGB(45, 160, 240))
 btnTurbo.MouseButton1Down:Connect(function()
 	touchTurbo = true
 end)
@@ -328,27 +385,6 @@ btnTurbo.MouseButton1Up:Connect(function()
 end)
 btnTurbo.MouseLeave:Connect(function()
 	touchTurbo = false
-end)
-
-local btnWpn = makeTouchBtn("BtnWpn", "ARMA", UDim2.new(0, 8, 0, 60), UDim2.new(0, 92, 0, 62), Color3.fromRGB(235, 155, 40))
-btnWpn.MouseButton1Click:Connect(function()
-	if activeCar then
-		fireSpecial:FireServer(false, lockedTarget)
-	end
-end)
-
-local btnSpec = makeTouchBtn("BtnSpec", "ESP", UDim2.new(0, 8, 0, 4), UDim2.new(0, 58, 0, 48), Color3.fromRGB(55, 200, 95))
-btnSpec.MouseButton1Click:Connect(function()
-	if activeCar then
-		fireExclusiveSpecial:FireServer(lockedTarget)
-	end
-end)
-
-local btnFlip = makeTouchBtn("BtnFlip", "FLIP", UDim2.new(0, 72, 0, 4), UDim2.new(0, 58, 0, 48), Color3.fromRGB(95, 105, 125))
-btnFlip.MouseButton1Click:Connect(function()
-	if activeCar then
-		flipRemote:FireServer()
-	end
 end)
 
 -- ==========================================
@@ -417,9 +453,9 @@ wbCorner.Parent = winnerBanner
 
 local garageBtn = Instance.new("TextButton")
 garageBtn.Name = "GarageButton"
-garageBtn.Size = if isTouch then UDim2.new(0, 96, 0, 32) else UDim2.new(0, 150, 0, 38)
-garageBtn.Position = if isTouch then UDim2.new(0, 12, 0, 8) else UDim2.new(0, 16, 0, 16)
-garageBtn.BackgroundColor3 = Color3.fromRGB(30, 35, 48)
+garageBtn.Size = if isTouch then UDim2.new(0, 88, 0, 34) else UDim2.new(0, 130, 0, 36)
+garageBtn.Position = if isTouch then UDim2.new(0, 10, 0, 8) else UDim2.new(0, 16, 0, 14)
+garageBtn.BackgroundColor3 = Color3.fromRGB(28, 34, 48)
 garageBtn.Font = Enum.Font.GothamBold
 garageBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 garageBtn.TextSize = if isTouch then 12 else 14
@@ -430,11 +466,16 @@ local gbCorner = Instance.new("UICorner")
 gbCorner.CornerRadius = UDim.new(0, 8)
 gbCorner.Parent = garageBtn
 
+local gbStroke = Instance.new("UIStroke")
+gbStroke.Color = Color3.fromRGB(90, 110, 150)
+gbStroke.Transparency = 0.45
+gbStroke.Parent = garageBtn
+
 local arenaBtn = Instance.new("TextButton")
 arenaBtn.Name = "ArenaButton"
-arenaBtn.Size = if isTouch then UDim2.new(0, 88, 0, 32) else UDim2.new(0, 150, 0, 38)
-arenaBtn.Position = if isTouch then UDim2.new(0, 114, 0, 8) else UDim2.new(0, 176, 0, 16)
-arenaBtn.BackgroundColor3 = Color3.fromRGB(30, 35, 48)
+arenaBtn.Size = if isTouch then UDim2.new(0, 84, 0, 34) else UDim2.new(0, 130, 0, 36)
+arenaBtn.Position = if isTouch then UDim2.new(0, 104, 0, 8) else UDim2.new(0, 154, 0, 14)
+arenaBtn.BackgroundColor3 = Color3.fromRGB(28, 34, 48)
 arenaBtn.Font = Enum.Font.GothamBold
 arenaBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 arenaBtn.TextSize = if isTouch then 12 else 14
@@ -445,10 +486,15 @@ local abCorner = Instance.new("UICorner")
 abCorner.CornerRadius = UDim.new(0, 8)
 abCorner.Parent = arenaBtn
 
+local abStroke = Instance.new("UIStroke")
+abStroke.Color = Color3.fromRGB(90, 110, 150)
+abStroke.Transparency = 0.45
+abStroke.Parent = arenaBtn
+
 local langBtn = Instance.new("TextButton")
 langBtn.Name = "LangButton"
-langBtn.Size = if isTouch then UDim2.new(0, 40, 0, 32) else UDim2.new(0, 62, 0, 38)
-langBtn.Position = if isTouch then UDim2.new(0, 208, 0, 8) else UDim2.new(0, 336, 0, 16)
+langBtn.Size = if isTouch then UDim2.new(0, 42, 0, 34) else UDim2.new(0, 56, 0, 36)
+langBtn.Position = if isTouch then UDim2.new(0, 194, 0, 8) else UDim2.new(0, 292, 0, 14)
 langBtn.BackgroundColor3 = Color3.fromRGB(38, 44, 62)
 langBtn.Font = Enum.Font.GothamBlack
 langBtn.TextColor3 = Color3.fromRGB(255, 215, 85)
@@ -460,6 +506,21 @@ local lbCorner = Instance.new("UICorner")
 lbCorner.CornerRadius = UDim.new(0, 8)
 lbCorner.Parent = langBtn
 
+local camResetBtn = Instance.new("TextButton")
+camResetBtn.Name = "CamResetButton"
+camResetBtn.Size = if isTouch then UDim2.new(0, 52, 0, 34) else UDim2.new(0, 84, 0, 36)
+camResetBtn.Position = if isTouch then UDim2.new(0, 242, 0, 8) else UDim2.new(0, 356, 0, 14)
+camResetBtn.BackgroundColor3 = Color3.fromRGB(32, 40, 56)
+camResetBtn.Font = Enum.Font.GothamBold
+camResetBtn.TextColor3 = Color3.fromRGB(140, 220, 255)
+camResetBtn.TextSize = if isTouch then 11 else 13
+camResetBtn.Text = if isTouch then "CAM" else "Cam [C]"
+camResetBtn.Parent = matchGui
+
+local crCorner = Instance.new("UICorner")
+crCorner.CornerRadius = UDim.new(0, 8)
+crCorner.Parent = camResetBtn
+
 local garageFrame = Instance.new("Frame")
 garageFrame.Name = "GarageFrame"
 garageFrame.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -468,10 +529,20 @@ garageFrame.Position = UDim2.fromScale(0.5, 0.5)
 garageFrame.BackgroundColor3 = Color3.fromRGB(16, 18, 24)
 garageFrame.BackgroundTransparency = 0.05
 garageFrame.Visible = true
+garageFrame.Active = true
 garageFrame.Parent = matchGui
 
+-- Botón invisible Modal para asegurar que el ratón esté libre para hacer clics
+local garageModal = Instance.new("TextButton")
+garageModal.Name = "ModalFreeMouse"
+garageModal.Size = UDim2.new(0, 0, 0, 0)
+garageModal.BackgroundTransparency = 1
+garageModal.Text = ""
+garageModal.Modal = true
+garageModal.Parent = garageFrame
+
 local gfConstraint = Instance.new("UISizeConstraint")
-gfConstraint.MaxSize = Vector2.new(640, 460)
+gfConstraint.MaxSize = Vector2.new(680, 500)
 gfConstraint.Parent = garageFrame
 
 local gfCorner = Instance.new("UICorner")
@@ -479,13 +550,31 @@ gfCorner.CornerRadius = UDim.new(0, 12)
 gfCorner.Parent = garageFrame
 
 local gfTitle = Instance.new("TextLabel")
-gfTitle.Size = UDim2.new(1, 0, 0, 38)
+gfTitle.Size = UDim2.new(1, -60, 0, 38)
+gfTitle.Position = UDim2.new(0, 16, 0, 0)
 gfTitle.BackgroundTransparency = 1
 gfTitle.Font = Enum.Font.GothamBlack
 gfTitle.TextColor3 = Color3.fromRGB(255, 210, 80)
 gfTitle.TextSize = 18
+gfTitle.TextXAlignment = Enum.TextXAlignment.Left
 gfTitle.Text = "ELIGE TU VEHÍCULO DE VIGILANTE 8 (13)"
 gfTitle.Parent = garageFrame
+
+-- Botón de cerrar [X]
+local gfClose = Instance.new("TextButton")
+gfClose.Name = "CloseBtn"
+gfClose.Size = UDim2.new(0, 32, 0, 32)
+gfClose.Position = UDim2.new(1, -40, 0, 4)
+gfClose.BackgroundColor3 = Color3.fromRGB(45, 30, 30)
+gfClose.Font = Enum.Font.GothamBold
+gfClose.TextColor3 = Color3.fromRGB(255, 100, 100)
+gfClose.TextSize = 16
+gfClose.Text = "X"
+gfClose.Parent = garageFrame
+Instance.new("UICorner", gfClose).CornerRadius = UDim.new(0, 6)
+gfClose.Activated:Connect(function()
+	garageFrame.Visible = false
+end)
 
 local garageScroll = Instance.new("ScrollingFrame")
 garageScroll.Name = "GarageScroll"
@@ -498,7 +587,7 @@ garageScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
 garageScroll.Parent = garageFrame
 
 local grid = Instance.new("UIGridLayout")
-grid.CellSize = UDim2.new(0, 190, 0, 248)
+grid.CellSize = UDim2.new(0, 200, 0, 275)
 grid.CellPadding = UDim2.new(0, 10, 0, 10)
 grid.Parent = garageScroll
 
@@ -566,6 +655,7 @@ for _, vId in ipairs(Config.VEHICLE_ORDER) do
 	viewport.Ambient = Color3.fromRGB(190, 195, 210)
 	viewport.LightColor = Color3.fromRGB(255, 255, 255)
 	viewport.LightDirection = Vector3.new(-1, -1, 1)
+	viewport.Active = false
 	viewport.Parent = card
 
 	local vpCorner = Instance.new("UICorner")
@@ -602,6 +692,7 @@ for _, vId in ipairs(Config.VEHICLE_ORDER) do
 	nameLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
 	nameLbl.TextScaled = true
 	nameLbl.Text = vCfg.DisplayName
+	nameLbl.Active = false
 	nameLbl.Parent = card
 
 	local charLbl = Instance.new("TextLabel")
@@ -612,10 +703,11 @@ for _, vId in ipairs(Config.VEHICLE_ORDER) do
 	charLbl.TextColor3 = Color3.fromRGB(255, 205, 85)
 	charLbl.TextSize = 11
 	charLbl.Text = vCfg.Character
+	charLbl.Active = false
 	charLbl.Parent = card
 
 	local statsLbl = Instance.new("TextLabel")
-	statsLbl.Size = UDim2.new(1, -14, 0, 48)
+	statsLbl.Size = UDim2.new(1, -14, 0, 44)
 	statsLbl.Position = UDim2.new(0, 7, 0, 122)
 	statsLbl.BackgroundTransparency = 1
 	statsLbl.Font = Enum.Font.Gotham
@@ -624,20 +716,36 @@ for _, vId in ipairs(Config.VEHICLE_ORDER) do
 	statsLbl.TextYAlignment = Enum.TextYAlignment.Top
 	statsLbl.TextSize = 10
 	statsLbl.Text = string.format("%s\n%s", vCfg.SpecialName, I18n.T("DESC_" .. vId))
+	statsLbl.Active = false
 	statsLbl.Parent = card
 
 	table.insert(langUpdaters, function()
 		statsLbl.Text = string.format("%s\n%s", vCfg.SpecialName, I18n.T("DESC_" .. vId))
 	end)
 
-	addStatBar(card, 176, "STAT_SPEED", vCfg.MaxSpeed / 85, Color3.fromRGB(60, 185, 255))
-	addStatBar(card, 196, "STAT_ARMOR", vCfg.MaxHealth / 170, Color3.fromRGB(80, 215, 110))
-	addStatBar(card, 216, "STAT_SPECIAL", (vCfg.SpecialPower or 70) / 100, Color3.fromRGB(255, 115, 55))
+	addStatBar(card, 172, "STAT_SPEED", vCfg.MaxSpeed / 85, Color3.fromRGB(60, 185, 255))
+	addStatBar(card, 192, "STAT_ARMOR", vCfg.MaxHealth / 170, Color3.fromRGB(80, 215, 110))
+	addStatBar(card, 212, "STAT_SPECIAL", (vCfg.SpecialPower or 70) / 100, Color3.fromRGB(255, 115, 55))
 
-	card.MouseButton1Click:Connect(function()
+	-- Botón destacado para elegir
+	local chooseBtn = Instance.new("TextButton")
+	chooseBtn.Name = "ChooseBtn"
+	chooseBtn.Size = UDim2.new(1, -14, 0, 28)
+	chooseBtn.Position = UDim2.new(0, 7, 0, 238)
+	chooseBtn.BackgroundColor3 = Color3.fromRGB(245, 125, 25)
+	chooseBtn.Font = Enum.Font.GothamBlack
+	chooseBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	chooseBtn.TextSize = 12
+	chooseBtn.Text = "ELEGIR AUTO"
+	chooseBtn.Parent = card
+	Instance.new("UICorner", chooseBtn).CornerRadius = UDim.new(0, 6)
+
+	local function onSelectVehicle()
 		garageFrame.Visible = false
 		selectVehicleRemote:FireServer(vId)
-	end)
+	end
+	card.Activated:Connect(onSelectVehicle)
+	chooseBtn.Activated:Connect(onSelectVehicle)
 end
 
 local arenaFrame = Instance.new("Frame")
@@ -648,10 +756,19 @@ arenaFrame.Position = UDim2.fromScale(0.5, 0.5)
 arenaFrame.BackgroundColor3 = Color3.fromRGB(16, 18, 24)
 arenaFrame.BackgroundTransparency = 0.06
 arenaFrame.Visible = false
+arenaFrame.Active = true
 arenaFrame.Parent = matchGui
 
+local arenaModal = Instance.new("TextButton")
+arenaModal.Name = "ModalFreeMouseArena"
+arenaModal.Size = UDim2.new(0, 0, 0, 0)
+arenaModal.BackgroundTransparency = 1
+arenaModal.Text = ""
+arenaModal.Modal = true
+arenaModal.Parent = arenaFrame
+
 local afConstraint = Instance.new("UISizeConstraint")
-afConstraint.MaxSize = Vector2.new(620, 400)
+afConstraint.MaxSize = Vector2.new(680, 460)
 afConstraint.Parent = arenaFrame
 
 local afCorner = Instance.new("UICorner")
@@ -659,13 +776,30 @@ afCorner.CornerRadius = UDim.new(0, 12)
 afCorner.Parent = arenaFrame
 
 local afTitle = Instance.new("TextLabel")
-afTitle.Size = UDim2.new(1, 0, 0, 38)
+afTitle.Size = UDim2.new(1, -60, 0, 38)
+afTitle.Position = UDim2.new(0, 16, 0, 0)
 afTitle.BackgroundTransparency = 1
 afTitle.Font = Enum.Font.GothamBlack
 afTitle.TextColor3 = Color3.fromRGB(115, 220, 255)
 afTitle.TextSize = 18
+afTitle.TextXAlignment = Enum.TextXAlignment.Left
 afTitle.Text = "ELIGE LA ARENA DE COMBATE (10)"
 afTitle.Parent = arenaFrame
+
+local afClose = Instance.new("TextButton")
+afClose.Name = "CloseBtn"
+afClose.Size = UDim2.new(0, 32, 0, 32)
+afClose.Position = UDim2.new(1, -40, 0, 4)
+afClose.BackgroundColor3 = Color3.fromRGB(45, 30, 30)
+afClose.Font = Enum.Font.GothamBold
+afClose.TextColor3 = Color3.fromRGB(255, 100, 100)
+afClose.TextSize = 16
+afClose.Text = "X"
+afClose.Parent = arenaFrame
+Instance.new("UICorner", afClose).CornerRadius = UDim.new(0, 6)
+afClose.Activated:Connect(function()
+	arenaFrame.Visible = false
+end)
 
 local arenaScroll = Instance.new("ScrollingFrame")
 arenaScroll.Name = "ArenaScroll"
@@ -678,7 +812,7 @@ arenaScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
 arenaScroll.Parent = arenaFrame
 
 local arenaGrid = Instance.new("UIGridLayout")
-arenaGrid.CellSize = UDim2.new(0, 184, 0, 132)
+arenaGrid.CellSize = UDim2.new(0, 195, 0, 165)
 arenaGrid.CellPadding = UDim2.new(0, 10, 0, 10)
 arenaGrid.Parent = arenaScroll
 
@@ -699,6 +833,7 @@ for _, aId in ipairs(Config.ARENA_ORDER) do
 	swatch.Position = UDim2.new(0, 7, 0, 7)
 	swatch.BackgroundColor3 = aCfg.FloorColor
 	swatch.BorderSizePixel = 0
+	swatch.Active = false
 	swatch.Parent = card
 
 	local sCorner = Instance.new("UICorner")
@@ -713,6 +848,7 @@ for _, aId in ipairs(Config.ARENA_ORDER) do
 	nameLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
 	nameLbl.TextScaled = true
 	nameLbl.Text = aCfg.DisplayName
+	nameLbl.Active = false
 	nameLbl.Parent = card
 
 	local locLbl = Instance.new("TextLabel")
@@ -723,28 +859,44 @@ for _, aId in ipairs(Config.ARENA_ORDER) do
 	locLbl.TextColor3 = if aCfg.Unlockable then Color3.fromRGB(255, 165, 75) else Color3.fromRGB(120, 225, 255)
 	locLbl.TextSize = 11
 	locLbl.Text = aCfg.Location
+	locLbl.Active = false
 	locLbl.Parent = card
 
 	local descLbl = Instance.new("TextLabel")
-	descLbl.Size = UDim2.new(1, -14, 0, 66)
-	descLbl.Position = UDim2.new(0, 7, 0, 60)
+	descLbl.Size = UDim2.new(1, -14, 0, 58)
+	descLbl.Position = UDim2.new(0, 7, 0, 58)
 	descLbl.BackgroundTransparency = 1
 	descLbl.Font = Enum.Font.Gotham
 	descLbl.TextColor3 = Color3.fromRGB(195, 200, 215)
 	descLbl.TextWrapped = true
 	descLbl.TextYAlignment = Enum.TextYAlignment.Top
-	descLbl.TextSize = 11
+	descLbl.TextSize = 10
 	descLbl.Text = I18n.T("ARENA_" .. aId)
+	descLbl.Active = false
 	descLbl.Parent = card
 
 	table.insert(langUpdaters, function()
 		descLbl.Text = I18n.T("ARENA_" .. aId)
 	end)
 
-	card.MouseButton1Click:Connect(function()
+	local chooseArenaBtn = Instance.new("TextButton")
+	chooseArenaBtn.Name = "ChooseArenaBtn"
+	chooseArenaBtn.Size = UDim2.new(1, -14, 0, 26)
+	chooseArenaBtn.Position = UDim2.new(0, 7, 0, 128)
+	chooseArenaBtn.BackgroundColor3 = Color3.fromRGB(45, 125, 245)
+	chooseArenaBtn.Font = Enum.Font.GothamBlack
+	chooseArenaBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	chooseArenaBtn.TextSize = 12
+	chooseArenaBtn.Text = "CARGAR ARENA"
+	chooseArenaBtn.Parent = card
+	Instance.new("UICorner", chooseArenaBtn).CornerRadius = UDim.new(0, 6)
+
+	local function onSelectArena()
 		arenaFrame.Visible = false
 		selectArenaRemote:FireServer(aId)
-	end)
+	end
+	card.Activated:Connect(onSelectArena)
+	chooseArenaBtn.Activated:Connect(onSelectArena)
 end
 
 local function refreshLanguage()
@@ -830,6 +982,26 @@ if player.Character then
 end
 player.CharacterAdded:Connect(hookCharacter)
 
+-- Estado de Cámara Orbital 360° (PC, Consola y Mobile)
+local camYawOffset = 0
+local camPitch = math.rad(16)
+local camDistance = 28
+local isOrbitDragging = false
+local rightClickStartPos: Vector3? = nil
+local lastMousePos: Vector2? = nil
+local lastManualCamTime = 0
+local orbitTouchInput: InputObject? = nil
+local gamepadRightStick = Vector2.zero
+
+local function resetCameraOrbit()
+	camYawOffset = 0
+	camPitch = math.rad(16)
+	camDistance = 28
+	lastManualCamTime = 0
+end
+
+camResetBtn.MouseButton1Click:Connect(resetCameraOrbit)
+
 UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
 	if gameProcessed then
 		return
@@ -850,7 +1022,20 @@ UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: 
 	if not activeCar then
 		return
 	end
-	if input.KeyCode == Enum.KeyCode.R or input.KeyCode == Enum.KeyCode.DPadUp then
+	if input.UserInputType == Enum.UserInputType.MouseButton2 or input.UserInputType == Enum.UserInputType.MouseButton3 then
+		isOrbitDragging = true
+		rightClickStartPos = input.Position
+		lastMousePos = Vector2.new(input.Position.X, input.Position.Y)
+		UserInputService.MouseBehavior = Enum.MouseBehavior.LockCurrentPosition
+		return
+	elseif input.UserInputType == Enum.UserInputType.Touch and not orbitTouchInput then
+		orbitTouchInput = input
+		return
+	end
+
+	if input.KeyCode == Enum.KeyCode.C or input.KeyCode == Enum.KeyCode.ButtonR3 then
+		resetCameraOrbit()
+	elseif input.KeyCode == Enum.KeyCode.R or input.KeyCode == Enum.KeyCode.DPadUp then
 		flipRemote:FireServer()
 	elseif input.KeyCode == Enum.KeyCode.One then
 		selectWeaponSlot:FireServer(1)
@@ -863,9 +1048,57 @@ UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: 
 		selectWeaponSlot:FireServer((curSlot % 3) + 1)
 	elseif input.KeyCode == Enum.KeyCode.X or input.KeyCode == Enum.KeyCode.ButtonY then
 		fireExclusiveSpecial:FireServer(lockedTarget)
-	elseif input.KeyCode == Enum.KeyCode.Q or input.UserInputType == Enum.UserInputType.MouseButton2 or input.KeyCode == Enum.KeyCode.ButtonX then
+	elseif input.KeyCode == Enum.KeyCode.Q or input.KeyCode == Enum.KeyCode.ButtonX then
 		local wantsCombo = UserInputService:IsKeyDown(Enum.KeyCode.LeftControl)
 		fireSpecial:FireServer(wantsCombo, lockedTarget)
+	end
+end)
+
+UserInputService.InputChanged:Connect(function(input: InputObject, gameProcessed: boolean)
+	if not activeCar then
+		return
+	end
+	if input.UserInputType == Enum.UserInputType.MouseMovement and isOrbitDragging then
+		local delta = input.Delta
+		if delta.Magnitude == 0 and lastMousePos then
+			local cur = Vector2.new(input.Position.X, input.Position.Y)
+			delta = Vector3.new(cur.X - lastMousePos.X, cur.Y - lastMousePos.Y, 0)
+			lastMousePos = cur
+		end
+		camYawOffset -= delta.X * 0.0065
+		camPitch = math.clamp(camPitch + delta.Y * 0.0045, math.rad(5), math.rad(58))
+		lastManualCamTime = os.clock()
+	elseif input.UserInputType == Enum.UserInputType.MouseWheel and not gameProcessed then
+		camDistance = math.clamp(camDistance - input.Position.Z * 2.5, 16, 48)
+	elseif input.UserInputType == Enum.UserInputType.Touch and input == orbitTouchInput and not gameProcessed then
+		camYawOffset -= input.Delta.X * 0.008
+		camPitch = math.clamp(camPitch + input.Delta.Y * 0.005, math.rad(5), math.rad(58))
+		lastManualCamTime = os.clock()
+	elseif input.KeyCode == Enum.KeyCode.Thumbstick2 then
+		local pos = input.Position
+		if math.abs(pos.X) > 0.15 or math.abs(pos.Y) > 0.15 then
+			gamepadRightStick = Vector2.new(pos.X, pos.Y)
+		else
+			gamepadRightStick = Vector2.zero
+		end
+	end
+end)
+
+UserInputService.InputEnded:Connect(function(input: InputObject)
+	if input.UserInputType == Enum.UserInputType.MouseButton2 or input.UserInputType == Enum.UserInputType.MouseButton3 then
+		isOrbitDragging = false
+		lastMousePos = nil
+		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+		-- Si fue un clic derecho rápido sin arrastrar, disparar el arma especial igual que antes
+		if activeCar and input.UserInputType == Enum.UserInputType.MouseButton2 and rightClickStartPos then
+			if (input.Position - rightClickStartPos).Magnitude < 6 then
+				local wantsCombo = UserInputService:IsKeyDown(Enum.KeyCode.LeftControl)
+				fireSpecial:FireServer(wantsCombo, lockedTarget)
+			end
+		end
+		rightClickStartPos = nil
+	elseif input == orbitTouchInput then
+		orbitTouchInput = nil
 	end
 end)
 
@@ -1104,23 +1337,44 @@ RunService.RenderStepped:Connect(function(dt: number)
 		end
 	end
 
-	-- Cámara de persecución arcade (estilo Vigilante 8)
+	-- Cámara orbital 360° arcade (PC: Clic Der/Central + Rueda + C | Consola: Stick Der + R3 | Mobile: Deslizar)
 	local camera = Workspace.CurrentCamera
 	if camera then
-		local look = chassis.CFrame.LookVector
-		local flatLook = Vector3.new(look.X, 0, look.Z)
-		if flatLook.Magnitude < 0.01 then
-			flatLook = Vector3.new(0, 0, -1)
-		else
-			flatLook = flatLook.Unit
+		if gamepadRightStick.Magnitude > 0.15 then
+			camYawOffset -= gamepadRightStick.X * 2.6 * dt
+			camPitch = math.clamp(camPitch - gamepadRightStick.Y * 1.8 * dt, math.rad(5), math.rad(58))
+			lastManualCamTime = os.clock()
 		end
 
-		local speedZoom = math.clamp(studsPerSec / 60, 0, 1) * 6
-		local camPos = chassis.Position - flatLook * (28 + speedZoom) + Vector3.new(0, 11.5, 0)
-		local lookTarget = chassis.Position + flatLook * 14 + Vector3.new(0, 3.0, 0)
-		local goalCF = CFrame.lookAt(camPos, lookTarget)
+		-- Auto-centrado suave detrás del auto tras conducir sin mover la cámara manualmente
+		if not isOrbitDragging and not orbitTouchInput and math.abs(throttle) > 0.1 and (os.clock() - lastManualCamTime > 2.4) then
+			local shortestYaw = math.atan2(math.sin(camYawOffset), math.cos(camYawOffset))
+			camYawOffset = shortestYaw * math.max(0, 1 - dt * 2.5)
+		end
 
-		camera.CFrame = camera.CFrame:Lerp(goalCF, math.clamp(dt * 8, 0, 1))
+		local look = chassis.CFrame.LookVector
+		local baseYaw = math.atan2(-look.X, -look.Z)
+		local totalYaw = baseYaw + camYawOffset
+
+		local speedZoom = math.clamp(studsPerSec / 60, 0, 1) * 5
+		local effectiveDist = camDistance + speedZoom
+
+		local orbitDir = CFrame.fromEulerAnglesYXZ(-camPitch, totalYaw, 0).LookVector
+		local focusPoint = chassis.Position + Vector3.new(0, 4.0, 0)
+		local desiredCamPos = focusPoint - orbitDir * effectiveDist
+
+		-- Raycast anti-colisión para no atravesar muros ni el suelo
+		local camRayParams = RaycastParams.new()
+		camRayParams.FilterType = Enum.RaycastFilterType.Exclude
+		camRayParams.FilterDescendantsInstances = { activeCar }
+		local camHit = Workspace:Raycast(focusPoint, desiredCamPos - focusPoint, camRayParams)
+		if camHit then
+			desiredCamPos = camHit.Position + camHit.Normal * 1.2
+		end
+
+		local lookTarget = focusPoint + orbitDir * 14
+		local goalCF = CFrame.lookAt(desiredCamPos, lookTarget)
+		camera.CFrame = camera.CFrame:Lerp(goalCF, math.clamp(dt * 12, 0, 1))
 	end
 
 	-- Actualizar puntos enemigos en el Radar Sonar
