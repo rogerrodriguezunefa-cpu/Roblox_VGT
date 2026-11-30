@@ -146,11 +146,11 @@ function MeshVehicleAdapter.BuildFromMesh(
 	chassis.Name = "Chassis"
 	chassis.Size = Vector3.new(
 		math.max(4.5, boxSize.X * 0.78),
-		math.max(2.0, boxSize.Y * 0.62),
+		math.max(1.8, boxSize.Y * 0.45),
 		math.max(9.0, boxSize.Z * 0.84)
 	)
-	-- Mantener el Chassis alineado con el centro real del modelo para que la carrocería nunca atraviese el suelo
-	chassis.CFrame = CFrame.new(boxCF.Position) * spawnCFrame.Rotation
+	-- Mantener el Chassis en la parte media-alta para que las ruedas siempre sobresalgan debajo
+	chassis.CFrame = CFrame.new(boxCF.Position + Vector3.new(0, 0.5, 0)) * spawnCFrame.Rotation
 	chassis.Anchored = false
 	chassis.CanCollide = true
 	chassis.Massless = false

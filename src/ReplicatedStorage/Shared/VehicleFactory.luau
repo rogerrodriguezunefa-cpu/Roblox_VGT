@@ -2,6 +2,7 @@ local CollectionService = game:GetService("CollectionService")
 local Config = require(script.Parent:WaitForChild("Config"))
 local VehicleModels = require(script.Parent:WaitForChild("VehicleModels"))
 local WeaponVisuals = require(script.Parent:WaitForChild("WeaponVisuals"))
+local MeshVehicleAdapter = require(script.Parent:WaitForChild("MeshVehicleAdapter"))
 
 local VehicleFactory = {}
 
@@ -58,7 +59,6 @@ function VehicleFactory.CreateCar(options: {
 	local model = Instance.new("Model")
 	model.Name = options.Name or (if isBot then "BotCar" else "PlayerCar")
 	model:SetAttribute("IsVehicle", true)
-	CollectionService:AddTag(model, "CombatVehicle")
 	model:SetAttribute("IsBot", isBot)
 	model:SetAttribute("Health", maxHealth)
 	model:SetAttribute("MaxHealth", maxHealth)
@@ -73,8 +73,29 @@ function VehicleFactory.CreateCar(options: {
 	local S = (typeCfg and typeCfg.Scale) or Config.VEHICLE.SCALE or 1.35
 	model:SetAttribute("VehicleScale", S)
 
+	local vType = options.VehicleType or "Rattler"
+	local chassis: BasePart
+	if MeshVehicleAdapter.HasMeshTemplate(vType) then
+		local adaptedChassis, adaptedSeat = MeshVehicleAdapter.BuildFromMesh(vType, model, spawnCFrame, maxSpeed)
+		if adaptedChassis and adaptedSeat then
+			chassis = adaptedChassis
+			if not isBot then
+				local enterPrompt = Instance.new("ProximityPrompt")
+				enterPrompt.Name = "EnterPrompt"
+				enterPrompt.ActionText = "Subir al auto"
+				enterPrompt.ObjectText = options.OwnerName or "Vehículo"
+				enterPrompt.KeyboardKeyCode = Enum.KeyCode.E
+				enterPrompt.HoldDuration = 0
+				enterPrompt.MaxActivationDistance = 14
+				enterPrompt.RequiresLineOfSight = false
+				enterPrompt.Parent = chassis
+			end
+		end
+	end
+
+	if not chassis then
 	-- Chasis principal (el frente apunta hacia -Z)
-	local chassis = createPart({
+	chassis = createPart({
 		Name = "Chassis",
 		Size = Vector3.new(6.0, 1.8, 14) * S,
 		Color = carColor,
@@ -336,6 +357,7 @@ function VehicleFactory.CreateCar(options: {
 			motorHinge.Parent = driveMotors
 		end
 	end
+	end -- fin de construcción procedural (fallback cuando no existe Mesh en VehicleMeshes)
 
 	-- Barra de vida flotante para Bots (útil para identificarlos y probar daño)
 	if isBot then
@@ -433,6 +455,9 @@ function VehicleFactory.CreateCar(options: {
 			WeaponVisuals.Refresh(model)
 		end)
 	end
+
+	-- Etiquetar al final cuando Chassis, Seat, Wheels y Springs ya están construidos
+	CollectionService:AddTag(model, "CombatVehicle")
 
 	return model
 end

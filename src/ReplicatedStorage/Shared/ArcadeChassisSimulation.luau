@@ -160,6 +160,21 @@ function ArcadeChassisSimulation.Step(vehicle: Model, dt: number)
 	local wheelRL = wheelsFolder:FindFirstChild("WheelRL") :: BasePart?
 	local wheelRR = wheelsFolder:FindFirstChild("WheelRR") :: BasePart?
 	local driveForce = chassis:FindFirstChild("ArcadeDriveForce") :: VectorForce?
+	if not driveForce then
+		local centerAtt = chassis:FindFirstChild("ArcadeCenterAttachment") :: Attachment?
+		if not centerAtt then
+			centerAtt = Instance.new("Attachment")
+			centerAtt.Name = "ArcadeCenterAttachment"
+			centerAtt.Parent = chassis
+		end
+		local newForce = Instance.new("VectorForce")
+		newForce.Name = "ArcadeDriveForce"
+		newForce.Attachment0 = centerAtt
+		newForce.RelativeTo = Enum.ActuatorRelativeTo.World
+		newForce.ApplyAtCenterOfMass = true
+		newForce.Parent = chassis
+		driveForce = newForce
+	end
 
 	if not (springFL and springFR and springRL and springRR and wheelFL and wheelFR and wheelRL and wheelRR and driveForce) then
 		return
