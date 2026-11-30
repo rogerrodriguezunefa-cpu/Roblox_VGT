@@ -984,8 +984,8 @@ player.CharacterAdded:Connect(hookCharacter)
 
 -- Estado de Cámara Orbital 360° (PC, Consola y Mobile)
 local camYawOffset = 0
-local camPitch = math.rad(16)
-local camDistance = 28
+local camPitch = math.rad(18)
+local camDistance = 30
 local isOrbitDragging = false
 local rightClickStartPos: Vector3? = nil
 local lastMousePos: Vector2? = nil
@@ -995,8 +995,8 @@ local gamepadRightStick = Vector2.zero
 
 local function resetCameraOrbit()
 	camYawOffset = 0
-	camPitch = math.rad(16)
-	camDistance = 28
+	camPitch = math.rad(18)
+	camDistance = 30
 	lastManualCamTime = 0
 end
 
@@ -1360,7 +1360,7 @@ RunService.RenderStepped:Connect(function(dt: number)
 		local effectiveDist = camDistance + speedZoom
 
 		local orbitDir = CFrame.fromEulerAnglesYXZ(-camPitch, totalYaw, 0).LookVector
-		local focusPoint = chassis.Position + Vector3.new(0, 4.8, 0)
+		local focusPoint = chassis.Position + Vector3.new(0, 5.5, 0)
 		local desiredCamPos = focusPoint - orbitDir * effectiveDist
 
 		-- Raycast anti-colisión (excluyendo vehículo, personaje y partes no sólidas)
