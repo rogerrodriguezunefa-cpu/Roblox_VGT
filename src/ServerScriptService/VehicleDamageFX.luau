@@ -7,6 +7,7 @@ local PROTECTED_NAMES = {
 	Chassis = true,
 	Ballast = true,
 	DriverSeat = true,
+	Seat = true,
 	WheelFL = true,
 	WheelFR = true,
 	WheelRL = true,
@@ -19,6 +20,12 @@ local PROTECTED_NAMES = {
 	WheelRR_Rim = true,
 	GunBarrelL = true,
 	GunBarrelR = true,
+	Carroceria = true,
+	Cabina_Interior = true,
+	Cristales = true,
+	Faros_Delanteros = true,
+	Luces_Traseras = true,
+	Volante = true,
 }
 
 local function detachPart(car: Model, part: BasePart, originPos: Vector3)
@@ -59,8 +66,20 @@ end
 
 local function collectDetachableParts(car: Model): { BasePart }
 	local list: { BasePart } = {}
+	local bodyFolder = car:FindFirstChild("Body")
+	local wheelsFolder = car:FindFirstChild("Wheels")
+	local mountedFolder = car:FindFirstChild("MountedWeapons")
+	local equippedFolder = car:FindFirstChild("EquippedWeapons")
+
 	for _, desc in ipairs(car:GetDescendants()) do
 		if desc:IsA("BasePart") and not PROTECTED_NAMES[desc.Name] and not desc:GetAttribute("Detached") then
+			if (bodyFolder and desc:IsDescendantOf(bodyFolder))
+				or (wheelsFolder and desc:IsDescendantOf(wheelsFolder))
+				or (mountedFolder and desc:IsDescendantOf(mountedFolder))
+				or (equippedFolder and desc:IsDescendantOf(equippedFolder))
+			then
+				continue
+			end
 			table.insert(list, desc)
 		end
 	end
