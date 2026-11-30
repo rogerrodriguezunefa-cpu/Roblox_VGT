@@ -1360,19 +1360,27 @@ RunService.RenderStepped:Connect(function(dt: number)
 		local effectiveDist = camDistance + speedZoom
 
 		local orbitDir = CFrame.fromEulerAnglesYXZ(-camPitch, totalYaw, 0).LookVector
-		local focusPoint = chassis.Position + Vector3.new(0, 4.0, 0)
+		local focusPoint = chassis.Position + Vector3.new(0, 4.8, 0)
 		local desiredCamPos = focusPoint - orbitDir * effectiveDist
 
-		-- Raycast anti-colisión para no atravesar muros ni el suelo
+		-- Raycast anti-colisión (excluyendo vehículo, personaje y partes no sólidas)
 		local camRayParams = RaycastParams.new()
 		camRayParams.FilterType = Enum.RaycastFilterType.Exclude
-		camRayParams.FilterDescendantsInstances = { activeCar }
+		local filterList: { Instance } = { activeCar }
+		if player.Character then
+			table.insert(filterList, player.Character)
+		end
+		camRayParams.FilterDescendantsInstances = filterList
+		camRayParams.IgnoreWater = true
 		local camHit = Workspace:Raycast(focusPoint, desiredCamPos - focusPoint, camRayParams)
-		if camHit then
-			desiredCamPos = camHit.Position + camHit.Normal * 1.2
+		if camHit and camHit.Instance.CanCollide then
+			local hitDist = (camHit.Position - focusPoint).Magnitude
+			if hitDist >= 10 then
+				desiredCamPos = camHit.Position + camHit.Normal * 1.4
+			end
 		end
 
-		local lookTarget = focusPoint + orbitDir * 14
+		local lookTarget = focusPoint + orbitDir * 18
 		local goalCF = CFrame.lookAt(desiredCamPos, lookTarget)
 		camera.CFrame = camera.CFrame:Lerp(goalCF, math.clamp(dt * 12, 0, 1))
 	end
