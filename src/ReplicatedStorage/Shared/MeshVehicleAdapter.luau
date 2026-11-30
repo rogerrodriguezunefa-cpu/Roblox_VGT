@@ -279,7 +279,7 @@ function MeshVehicleAdapter.BuildFromMesh(
 	seat.TurnSpeed = Config.VEHICLE.STEER_SPEED
 	local seatLocalPos = profile.SeatOffset or cabinCenterLocal or Vector3.new(0, 0.2, 0.5)
 	seat.CFrame = chassis.CFrame * CFrame.new(seatLocalPos)
-	seat.Parent = chassis
+	seat.Parent = model
 	weldParts(chassis, seat)
 
 	model:SetAttribute("MeshWheelRadius", wheelRadiusEstimate)
