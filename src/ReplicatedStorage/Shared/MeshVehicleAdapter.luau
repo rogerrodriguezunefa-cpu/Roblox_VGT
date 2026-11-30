@@ -134,11 +134,12 @@ function MeshVehicleAdapter.BuildFromMesh(
 	local chassis = Instance.new("Part")
 	chassis.Name = "Chassis"
 	chassis.Size = Vector3.new(
-		math.max(4.5, boxSize.X * 0.74),
-		math.max(1.4, boxSize.Y * 0.30),
-		math.max(9.0, boxSize.Z * 0.80)
+		math.max(4.5, boxSize.X * 0.78),
+		math.max(2.0, boxSize.Y * 0.62),
+		math.max(9.0, boxSize.Z * 0.84)
 	)
-	chassis.CFrame = CFrame.new(boxCF.Position + Vector3.new(0, 2.5, 0)) * spawnCFrame.Rotation
+	-- Mantener el Chassis alineado con el centro real del modelo para que la carrocería nunca atraviese el suelo
+	chassis.CFrame = CFrame.new(boxCF.Position) * spawnCFrame.Rotation
 	chassis.Anchored = false
 	chassis.CanCollide = true
 	chassis.Massless = false
@@ -182,9 +183,9 @@ function MeshVehicleAdapter.BuildFromMesh(
 			-- Estimar radio real de la rueda importada
 			wheelRadiusEstimate = math.max(1.0, math.max(child.Size.Y, child.Size.Z) * 0.5)
 
-			-- Guardar posición local relativa al chassis para ubicar el Spring justo sobre el eje de la rueda
+			-- Guardar posición local relativa al chassis para ubicar el Spring justo en la base inferior de la carrocería
 			local localPos = chassis.CFrame:PointToObjectSpace(child.Position)
-			foundSprings[info.Spring] = Vector3.new(localPos.X, localPos.Y + wheelRadiusEstimate * 0.65, localPos.Z)
+			foundSprings[info.Spring] = Vector3.new(localPos.X, localPos.Y + wheelRadiusEstimate * 0.35, localPos.Z)
 		elseif name == "Cristales" then
 			setAllDescendantsPhysics(child, false, true, 0.45, Enum.Material.Glass)
 			child.Parent = bodyModel

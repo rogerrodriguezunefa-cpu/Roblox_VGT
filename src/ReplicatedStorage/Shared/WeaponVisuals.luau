@@ -85,9 +85,9 @@ end
 local function buildExclusiveMount(folder: Instance, chassis: BasePart)
 	local base = getMountOffset(chassis, "FrontMount", Vector3.new(-1.5, 2.1, -3.5))
 	local s = if chassis.Parent and chassis.Parent:FindFirstChild("Body") then 0.8 else currentScale
-	local offset = if chassis.Parent and chassis.Parent:FindFirstChild("Body") then base + Vector3.new(-1.2 * s, 0.3 * s, 0) else base
-	addPartAt(folder, chassis, "ExclusiveBarrel", Vector3.new(0.85, 0.85, 2.8) * s, CFrame.new(offset), Color3.fromRGB(165, 170, 175))
-	addPartAt(folder, chassis, "ExclusiveCore", Vector3.new(1.0, 1.0, 0.65) * s, CFrame.new(offset + Vector3.new(0, 0, -1.3 * s)), Color3.fromRGB(65, 225, 255), Enum.Material.Neon)
+	local offset = if chassis.Parent and chassis.Parent:FindFirstChild("Body") then base + Vector3.new(-1.0 * s, -0.35 * s, 0.4 * s) else base
+	addPartAt(folder, chassis, "ExclusiveBarrel", Vector3.new(0.85, 0.85, 2.6) * s, CFrame.new(offset), Color3.fromRGB(165, 170, 175))
+	addPartAt(folder, chassis, "ExclusiveCore", Vector3.new(1.0, 1.0, 0.65) * s, CFrame.new(offset + Vector3.new(0, 0, -1.2 * s)), Color3.fromRGB(65, 225, 255), Enum.Material.Neon)
 end
 
 function WeaponVisuals.Refresh(car: Model)

@@ -280,17 +280,7 @@ function ArcadeChassisSimulation.Step(vehicle: Model, dt: number)
 		state.FlippedSince = nil
 	else
 		chassis.AssemblyAngularVelocity *= 0.94
-
-		-- Auto-enderezado y rescate si queda volcado o enterrado bajo el terreno/vías/agua
-		local rescueRay = workspace:Raycast(chassis.Position + Vector3.new(0, 8, 0), Vector3.new(0, -9, 0), state.RayParams)
-		if rescueRay and rescueRay.Position.Y > chassis.Position.Y - 0.5 then
-			local look = chassis.CFrame.LookVector
-			local yaw = math.atan2(-look.X, -look.Z)
-			chassis.CFrame = CFrame.new(Vector3.new(chassis.Position.X, rescueRay.Position.Y + CONFIG.SuspensionRestLength + 0.5, chassis.Position.Z)) * CFrame.Angles(0, yaw, 0)
-			chassis.AssemblyLinearVelocity = Vector3.new(chassis.AssemblyLinearVelocity.X, 0, chassis.AssemblyLinearVelocity.Z)
-			chassis.AssemblyAngularVelocity = Vector3.zero
-			state.FlippedSince = nil
-		elseif upDir.Y < 0.35 then
+		if upDir.Y < 0.35 then
 			local now = os.clock()
 			if not state.FlippedSince then
 				state.FlippedSince = now
@@ -305,6 +295,17 @@ function ArcadeChassisSimulation.Step(vehicle: Model, dt: number)
 		else
 			state.FlippedSince = nil
 		end
+	end
+
+	-- Rescate continuo si el chasis cae por debajo del terreno (aunque haya 1 rueda apoyada o choque inclinado)
+	local rescueRay = workspace:Raycast(chassis.Position + Vector3.new(0, 8, 0), Vector3.new(0, -10, 0), state.RayParams)
+	if rescueRay and chassis.Position.Y < rescueRay.Position.Y + (chassis.Size.Y * 0.42) then
+		local look = chassis.CFrame.LookVector
+		local yaw = math.atan2(-look.X, -look.Z)
+		chassis.CFrame = CFrame.new(Vector3.new(chassis.Position.X, rescueRay.Position.Y + (chassis.Size.Y * 0.5) + CONFIG.WheelRadius * 0.5, chassis.Position.Z)) * CFrame.Angles(0, yaw, 0)
+		chassis.AssemblyLinearVelocity = Vector3.new(chassis.AssemblyLinearVelocity.X, 0, chassis.AssemblyLinearVelocity.Z)
+		chassis.AssemblyAngularVelocity = Vector3.zero
+		state.FlippedSince = nil
 	end
 
 	driveForce.Force = totalForce
