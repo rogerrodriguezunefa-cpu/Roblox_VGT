@@ -967,14 +967,31 @@ end)
 -- ==========================================
 -- DETECCIÓN DE ASIENTO Y CONTROLES
 -- ==========================================
+local function setMobileJumpVisible(visible: boolean)
+	local pGui = player:FindFirstChild("PlayerGui")
+	local touchGui = pGui and pGui:FindFirstChild("TouchGui")
+	local frame = touchGui and touchGui:FindFirstChild("TouchControlFrame")
+	local jumpBtn = frame and frame:FindFirstChild("JumpButton") :: GuiObject?
+	if jumpBtn then
+		jumpBtn.Visible = visible
+	end
+end
+
 local function onSeated(active: boolean, seatPart: BasePart?)
 	local camera = Workspace.CurrentCamera
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 	if active and seatPart and seatPart:IsA("VehicleSeat") then
 		local car = seatPart.Parent
 		if car and car:IsA("Model") and car:GetAttribute("IsVehicle") then
 			activeCar = car
 			activeSeat = seatPart
 			screenGui.Enabled = true
+			if humanoid and phaseVal.Value == "EnPartida" then
+				humanoid:SetStateEnabled(Enum.HumanoidStateType.Jumping, false)
+				humanoid.Jump = false
+			end
+			setMobileJumpVisible(phaseVal.Value ~= "EnPartida")
 			if camera then
 				camera.CameraType = Enum.CameraType.Scriptable
 			end
@@ -985,6 +1002,10 @@ local function onSeated(active: boolean, seatPart: BasePart?)
 	activeCar = nil
 	activeSeat = nil
 	screenGui.Enabled = false
+	if humanoid then
+		humanoid:SetStateEnabled(Enum.HumanoidStateType.Jumping, true)
+	end
+	setMobileJumpVisible(true)
 	if camera then
 		camera.CameraType = Enum.CameraType.Custom
 	end
@@ -993,6 +1014,11 @@ end
 local function hookCharacter(character: Model)
 	local humanoid = character:WaitForChild("Humanoid") :: Humanoid
 	humanoid.Seated:Connect(onSeated)
+	humanoid:GetPropertyChangedSignal("Jump"):Connect(function()
+		if activeCar and phaseVal.Value == "EnPartida" and humanoid.Jump then
+			humanoid.Jump = false
+		end
+	end)
 	if humanoid.SeatPart then
 		onSeated(true, humanoid.SeatPart)
 	end

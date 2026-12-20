@@ -449,13 +449,38 @@ local function spawnPlayerCar(player: Player, character: Model, spawnCFOverride:
 		return
 	end
 	local enterPrompt = chassis:FindFirstChild("EnterPrompt") :: ProximityPrompt?
+	if enterPrompt and phaseVal.Value == "EnPartida" then
+		enterPrompt.Enabled = false
+	end
+
+	-- Bloquear salto para que el jugador no abandone el vehículo durante la partida
+	if phaseVal.Value == "EnPartida" then
+		if humanoid:GetAttribute("OrigJumpPower") == nil then
+			humanoid:SetAttribute("OrigJumpPower", humanoid.JumpPower)
+			humanoid:SetAttribute("OrigJumpHeight", humanoid.JumpHeight)
+		end
+		humanoid.JumpPower = 0
+		humanoid.JumpHeight = 0
+	end
 
 	seat:GetPropertyChangedSignal("Occupant"):Connect(function()
 		local occupied = seat.Occupant ~= nil
 		if enterPrompt then
-			enterPrompt.Enabled = not occupied
+			enterPrompt.Enabled = (phaseVal.Value ~= "EnPartida") and (not occupied)
 		end
 		if not occupied then
+			local isDestroyed = car:GetAttribute("Destroyed") == true or car:GetAttribute("IsDestroyed") == true or seat.Disabled
+			if phaseVal.Value == "EnPartida" and not isDestroyed and myMatchId == matchIdCounter and player.Parent and humanoid.Health > 0 and seat.Parent then
+				task.defer(function()
+					if seat.Parent and not seat.Occupant and not seat.Disabled and humanoid.Health > 0
+						and not car:GetAttribute("Destroyed") and not car:GetAttribute("IsDestroyed")
+						and phaseVal.Value == "EnPartida" and myMatchId == matchIdCounter
+					then
+						seat:Sit(humanoid)
+					end
+				end)
+				return
+			end
 			local motors = car:FindFirstChild("DriveMotors")
 			if motors then
 				for _, hinge in ipairs(motors:GetChildren()) do
@@ -850,6 +875,13 @@ local function runMatch(room: Room)
 	for _, p in ipairs(Players:GetPlayers()) do
 		p:SetAttribute("Eliminated", false)
 		p:SetAttribute("Team", "")
+		local hum = p.Character and p.Character:FindFirstChildOfClass("Humanoid")
+		if hum then
+			local origPower = hum:GetAttribute("OrigJumpPower")
+			local origHeight = hum:GetAttribute("OrigJumpHeight")
+			hum.JumpPower = if typeof(origPower) == "number" then origPower else 50
+			hum.JumpHeight = if typeof(origHeight) == "number" then origHeight else 7.2
+		end
 	end
 
 	room.State = "Waiting"
