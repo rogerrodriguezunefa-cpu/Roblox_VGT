@@ -129,6 +129,36 @@ local function getOrCreateState(vehicle: Model): SimState
 	return state
 end
 
+local function getWheelRestRotation(chassis: BasePart, wheel: BasePart): CFrame
+	local rx = wheel:GetAttribute("RestRotX")
+	local ry = wheel:GetAttribute("RestRotY")
+	local rz = wheel:GetAttribute("RestRotZ")
+	if typeof(rx) == "number" and typeof(ry) == "number" and typeof(rz) == "number" then
+		return CFrame.fromEulerAnglesXYZ(rx, ry, rz)
+	end
+	local restRotCF = chassis.CFrame.Rotation:Inverse() * wheel.CFrame.Rotation
+	local cx, cy, cz = restRotCF:ToEulerAnglesXYZ()
+	wheel:SetAttribute("RestRotX", cx)
+	wheel:SetAttribute("RestRotY", cy)
+	wheel:SetAttribute("RestRotZ", cz)
+	return CFrame.fromEulerAnglesXYZ(cx, cy, cz)
+end
+
+local function getOrCreateWheelWeld(chassis: BasePart, wheel: BasePart): Weld
+	local existing = wheel:FindFirstChild("WheelVisualWeld")
+	if existing and existing:IsA("Weld") then
+		return existing
+	end
+	local w = Instance.new("Weld")
+	w.Name = "WheelVisualWeld"
+	w.Part0 = chassis
+	w.Part1 = wheel
+	w.C0 = chassis.CFrame:ToObjectSpace(wheel.CFrame)
+	w.C1 = CFrame.new()
+	w.Parent = wheel
+	return w
+end
+
 function ArcadeChassisSimulation.Step(vehicle: Model, dt: number)
 	if dt <= 0 or dt > 0.1 then
 		dt = math.min(dt, 0.05)
@@ -219,7 +249,7 @@ function ArcadeChassisSimulation.Step(vehicle: Model, dt: number)
 	local forwardSpeed = velocity:Dot(forwardDir)
 	local lateralSpeed = velocity:Dot(rightDir)
 
-	state.WheelSpinAngle -= (forwardSpeed * dt) / math.max(0.5, CONFIG.WheelRadius)
+	state.WheelSpinAngle = (state.WheelSpinAngle - (forwardSpeed * dt) / math.max(0.5, CONFIG.WheelRadius)) % (math.pi * 2)
 
 	local totalForce = Vector3.zero
 	local groundedWheels = 0
@@ -255,10 +285,13 @@ function ArcadeChassisSimulation.Step(vehicle: Model, dt: number)
 		end
 
 		local steerAngle = if corner.isFront then state.CurrentSteer else 0
-		corner.wheel.CFrame = CFrame.new(wheelTargetPos)
-			* chassis.CFrame.Rotation
+		local restRot = getWheelRestRotation(chassis, corner.wheel)
+		local wheelWeld = getOrCreateWheelWeld(chassis, corner.wheel)
+		local localWheelPos = chassis.CFrame:PointToObjectSpace(wheelTargetPos)
+		wheelWeld.C0 = CFrame.new(localWheelPos)
 			* CFrame.Angles(0, steerAngle, 0)
 			* CFrame.Angles(state.WheelSpinAngle, 0, 0)
+			* restRot
 	end
 
 	if groundedWheels >= 2 then
@@ -280,9 +313,10 @@ function ArcadeChassisSimulation.Step(vehicle: Model, dt: number)
 			local targetYawRate = steer * CONFIG.TurnSpeed * driftTurnBoost * reverseFactor
 
 			local currentAngVel = chassis.AssemblyAngularVelocity
+			local newYaw = currentAngVel.Y + (targetYawRate - currentAngVel.Y) * math.clamp(dt * 10, 0, 1)
 			chassis.AssemblyAngularVelocity = Vector3.new(
 				currentAngVel.X * 0.9,
-				targetYawRate,
+				newYaw,
 				currentAngVel.Z * 0.9
 			)
 		end

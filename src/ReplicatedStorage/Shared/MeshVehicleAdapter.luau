@@ -31,6 +31,16 @@ local MESH_PROFILES: { [string]: MeshProfile } = {
 		ForwardYawDeg = 0,
 		SuspensionRestLength = 2.2,
 	},
+	Strider = {
+		Scale = 1.34,
+		ForwardYawDeg = 0,
+		SuspensionRestLength = 2.5,
+	},
+	MothTruck = {
+		Scale = 1.45,
+		ForwardYawDeg = 0,
+		SuspensionRestLength = 2.7,
+	},
 }
 
 local function getVehicleMeshesFolder(): Folder?
@@ -169,6 +179,8 @@ function MeshVehicleAdapter.BuildFromMesh(
 	detachableFolder.Name = "DetachableParts"
 	detachableFolder.Parent = model
 
+	local specialWeaponParts: { BasePart } = {}
+
 	-- Mover los hijos del mesh importado a su lugar correspondiente
 	local wheelMap = {
 		Rueda_FL = { Name = "WheelFL", Spring = "SpringFL", DefaultPos = Vector3.new(-boxSize.X * 0.42, -boxSize.Y * 0.25, -boxSize.Z * 0.34) },
@@ -189,10 +201,27 @@ function MeshVehicleAdapter.BuildFromMesh(
 			local info = wheelMap[name]
 			setAllDescendantsPhysics(child, false, true)
 			child.Name = info.Name
+
+			-- Guardar la orientación de reposo exacta de Blender relativa al Chassis
+			local restRotCF = chassis.CFrame.Rotation:Inverse() * child.CFrame.Rotation
+			local rx, ry, rz = restRotCF:ToEulerAnglesXYZ()
+			child:SetAttribute("RestRotX", rx)
+			child:SetAttribute("RestRotY", ry)
+			child:SetAttribute("RestRotZ", rz)
+
 			child.Parent = wheelsFolder
 
+			-- Soldar visualmente al Chassis con Weld para actualizar C0 sin que caigan ni se desfasen
+			local wheelWeld = Instance.new("Weld")
+			wheelWeld.Name = "WheelVisualWeld"
+			wheelWeld.Part0 = chassis
+			wheelWeld.Part1 = child
+			wheelWeld.C0 = chassis.CFrame:ToObjectSpace(child.CFrame)
+			wheelWeld.C1 = CFrame.new()
+			wheelWeld.Parent = child
+
 			-- Estimar radio real de la rueda importada
-			wheelRadiusEstimate = math.max(1.0, math.max(child.Size.Y, child.Size.Z) * 0.5)
+			wheelRadiusEstimate = math.max(1.0, math.max(child.Size.X, child.Size.Y, child.Size.Z) * 0.5)
 
 			-- Guardar posición local relativa al chassis para ubicar el Spring justo en la base inferior de la carrocería
 			local localPos = chassis.CFrame:PointToObjectSpace(child.Position)
@@ -239,6 +268,21 @@ function MeshVehicleAdapter.BuildFromMesh(
 			motor.C0 = chassis.CFrame:ToObjectSpace(child.CFrame)
 			motor.C1 = CFrame.new()
 			motor.Parent = chassis
+		elseif name == "Arma_Especial" then
+			-- Estructura independiente del arma especial: oculta hasta que el vehículo adquiera munición especial
+			setAllDescendantsPhysics(child, false, true, 1)
+			child.Parent = bodyModel
+			if child:IsA("BasePart") then
+				weldParts(chassis, child)
+				table.insert(specialWeaponParts, child)
+			else
+				for _, bp in ipairs(child:GetDescendants()) do
+					if bp:IsA("BasePart") then
+						weldParts(chassis, bp)
+						table.insert(specialWeaponParts, bp)
+					end
+				end
+			end
 		else
 			-- Carroceria, Cabina_Interior y cualquier subpieza adicional
 			setAllDescendantsPhysics(child, false, true)
@@ -334,6 +378,56 @@ function MeshVehicleAdapter.BuildFromMesh(
 	model:SetAttribute("MeshWheelRadius", wheelRadiusEstimate)
 	if profile.SuspensionRestLength then
 		model:SetAttribute("MeshSuspensionRestLength", profile.SuspensionRestLength)
+	end
+
+	-- Visibilidad dinámica de Arma_Especial según ExclusiveSpecialAmmo (Cajas Verdes Especiales)
+	if #specialWeaponParts > 0 then
+		local mountedFolder = model:FindFirstChild("MountedWeapons") :: Folder?
+		if not mountedFolder then
+			mountedFolder = Instance.new("Folder")
+			mountedFolder.Name = "MountedWeapons"
+			mountedFolder.Parent = model
+		end
+		local refPart = specialWeaponParts[1]
+		local muzzleCore = Instance.new("Part")
+		muzzleCore.Name = "ExclusiveCore"
+		muzzleCore.Size = Vector3.new(0.5, 0.5, 0.5)
+		muzzleCore.Transparency = 1
+		muzzleCore.CanCollide = false
+		muzzleCore.CanQuery = false
+		muzzleCore.Massless = true
+		muzzleCore.CFrame = CFrame.new(refPart.Position) * chassis.CFrame.Rotation * CFrame.new(0, 0.4, -refPart.Size.Z * 0.5)
+		muzzleCore.Parent = mountedFolder
+		weldParts(chassis, muzzleCore)
+
+		local function applySpecialVisibility(visible: boolean)
+			for _, part in ipairs(specialWeaponParts) do
+				if part.Parent then
+					part.Transparency = if visible then 0 else 1
+				end
+			end
+		end
+
+		local function syncSpecialWeaponVisibility(immediate: boolean?)
+			local ammo = (model:GetAttribute("ExclusiveSpecialAmmo") :: number?) or 0
+			if ammo > 0 then
+				applySpecialVisibility(true)
+			elseif immediate then
+				applySpecialVisibility(false)
+			else
+				-- Esperar a que termine la ráfaga del último disparo antes de ocultar el arma
+				task.delay(1.0, function()
+					if model.Parent and ((model:GetAttribute("ExclusiveSpecialAmmo") :: number?) or 0) <= 0 then
+						applySpecialVisibility(false)
+					end
+				end)
+			end
+		end
+
+		syncSpecialWeaponVisibility(true)
+		model:GetAttributeChangedSignal("ExclusiveSpecialAmmo"):Connect(function()
+			syncSpecialWeaponVisibility(false)
+		end)
 	end
 
 	return chassis, seat
