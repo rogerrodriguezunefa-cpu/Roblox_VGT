@@ -1,8 +1,8 @@
 local Config = {}
 
 -- Configuración general de la arena de pruebas
-Config.ARENA_SIZE = 1200 -- Tamaño del cuadrado de la arena (studs) para 2-5 jugadores
-Config.WALL_HEIGHT = 28
+Config.ARENA_SIZE = 2000 -- Mapa amplio (2000x2000 studs, radio jugable ~900)
+Config.WALL_HEIGHT = 48
 
 -- Configuración del vehículo arcade (estilo Vigilante 8)
 Config.VEHICLE = {

@@ -1459,7 +1459,7 @@ RunService.RenderStepped:Connect(function(dt: number)
 	local vehiclesFolder = Workspace:FindFirstChild("ActiveVehicles")
 	if vehiclesFolder then
 		local blipIdx = 0
-		local maxRange = 360
+		local maxRange = 620
 		for _, otherCar in ipairs(vehiclesFolder:GetChildren()) do
 			if otherCar:IsA("Model") and otherCar ~= activeCar and otherCar:GetAttribute("IsVehicle") and not otherCar:GetAttribute("Destroyed") then
 				local otherChassis = otherCar.PrimaryPart

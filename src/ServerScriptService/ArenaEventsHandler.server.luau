@@ -89,6 +89,13 @@ CollectionService:GetInstanceAddedSignal("ExplosiveTank"):Connect(setupExplosive
 local destroyedTrees = 0
 local avalancheTriggered = false
 
+workspace.ChildAdded:Connect(function(child: Instance)
+	if child.Name == "TestArena" then
+		destroyedTrees = 0
+		avalancheTriggered = false
+	end
+end)
+
 local function triggerAvalanche()
 	if avalancheTriggered then
 		return

@@ -355,7 +355,7 @@ local function recordTeamKillScore(destroyedCar: Model)
 end
 
 local function getSpawnCFrame(slotIndex: number, totalSlots: number, teamId: string?): CFrame
-	local radius = 68
+	local radius = if gameModeVal.Value == "TeamDeathmatch" then 165 else 135
 	local angle: number
 	if gameModeVal.Value == "TeamDeathmatch" and teamId then
 		local baseAngle = if teamId == "Vigilantes" then 0 else math.pi

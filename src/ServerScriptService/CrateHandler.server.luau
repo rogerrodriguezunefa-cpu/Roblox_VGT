@@ -278,29 +278,69 @@ local function createPickup(pickupType: PickupType, position: Vector3)
 	table.insert(activePads, pad)
 end
 
--- Distribuir las 5 armas estándar, reparaciones y cajas verdes bien separadas en la arena (1200x1200)
+-- Distribuir armas estándar, reparaciones y cajas verdes por toda la arena amplia (2000x2000)
 local spawnLayout: { { Type: PickupType, Pos: Vector3 } } = {
-	{ Type = "SpecialCrate", Pos = Vector3.new(0, 10.5, 0) },
-	{ Type = "SpecialCrate", Pos = Vector3.new(-360, 4.5, -340) },
-	{ Type = "SpecialCrate", Pos = Vector3.new(360, 4.5, 340) },
-	{ Type = "Interceptor", Pos = Vector3.new(-210, 4.5, -60) },
-	{ Type = "Interceptor", Pos = Vector3.new(280, 4.5, 220) },
-	{ Type = "Rockets", Pos = Vector3.new(210, 4.5, -60) },
-	{ Type = "Rockets", Pos = Vector3.new(-280, 4.5, 240) },
-	{ Type = "Mortar", Pos = Vector3.new(0, 4.5, -260) },
-	{ Type = "Mortar", Pos = Vector3.new(-380, 4.5, 80) },
-	{ Type = "Cannon", Pos = Vector3.new(0, 4.5, 260) },
-	{ Type = "Cannon", Pos = Vector3.new(380, 4.5, -80) },
-	{ Type = "Mines", Pos = Vector3.new(-160, 4.5, -380) },
-	{ Type = "Mines", Pos = Vector3.new(160, 4.5, 380) },
-	{ Type = "Repair", Pos = Vector3.new(-340, 4.5, -120) },
-	{ Type = "Repair", Pos = Vector3.new(340, 4.5, 120) },
-	{ Type = "Repair", Pos = Vector3.new(0, 4.5, 440) },
+	{ Type = "SpecialCrate", Pos = Vector3.new(0, 6, 0) },
+	{ Type = "SpecialCrate", Pos = Vector3.new(-460, 6, -420) },
+	{ Type = "SpecialCrate", Pos = Vector3.new(460, 6, 420) },
+	{ Type = "SpecialCrate", Pos = Vector3.new(0, 6, -640) },
+	{ Type = "Interceptor", Pos = Vector3.new(-260, 6, -90) },
+	{ Type = "Interceptor", Pos = Vector3.new(340, 6, 260) },
+	{ Type = "Interceptor", Pos = Vector3.new(-580, 6, 180) },
+	{ Type = "Rockets", Pos = Vector3.new(260, 6, -90) },
+	{ Type = "Rockets", Pos = Vector3.new(-340, 6, 280) },
+	{ Type = "Rockets", Pos = Vector3.new(580, 6, -180) },
+	{ Type = "Mortar", Pos = Vector3.new(0, 6, -340) },
+	{ Type = "Mortar", Pos = Vector3.new(-480, 6, 120) },
+	{ Type = "Mortar", Pos = Vector3.new(420, 6, -440) },
+	{ Type = "Cannon", Pos = Vector3.new(0, 6, 340) },
+	{ Type = "Cannon", Pos = Vector3.new(480, 6, -120) },
+	{ Type = "Cannon", Pos = Vector3.new(-420, 6, 440) },
+	{ Type = "Mines", Pos = Vector3.new(-220, 6, -490) },
+	{ Type = "Mines", Pos = Vector3.new(220, 6, 490) },
+	{ Type = "Repair", Pos = Vector3.new(-410, 6, -160) },
+	{ Type = "Repair", Pos = Vector3.new(410, 6, 160) },
+	{ Type = "Repair", Pos = Vector3.new(0, 6, 620) },
+	{ Type = "Repair", Pos = Vector3.new(0, 6, -220) },
 }
 
 for _, item in ipairs(spawnLayout) do
 	createPickup(item.Type, item.Pos)
 end
+
+local function snapPickupsToGround()
+	task.wait(0.15)
+	local arena = Workspace:FindFirstChild("TestArena")
+	if not arena then
+		return
+	end
+	local rayParams = RaycastParams.new()
+	rayParams.FilterType = Enum.RaycastFilterType.Include
+	rayParams.FilterDescendantsInstances = { arena }
+	rayParams.IgnoreWater = true
+	rayParams.RespectCanCollide = true
+
+	for _, pad in ipairs(activePads) do
+		if pad.Parent then
+			local hit = Workspace:Raycast(Vector3.new(pad.Position.X, 85, pad.Position.Z), Vector3.new(0, -100, 0), rayParams)
+			local groundY = if hit then hit.Position.Y else 0
+			local newY = groundY + 4.8
+			pad:SetAttribute("BaseY", newY)
+			pad.Position = Vector3.new(pad.Position.X, newY, pad.Position.Z)
+			local ring = pad:FindFirstChild("BaseRing")
+			if ring and ring:IsA("BasePart") then
+				ring.CFrame = CFrame.new(pad.Position.X, groundY + 0.18, pad.Position.Z) * CFrame.Angles(0, 0, math.rad(90))
+			end
+		end
+	end
+end
+
+Workspace.ChildAdded:Connect(function(child: Instance)
+	if child.Name == "TestArena" then
+		snapPickupsToGround()
+	end
+end)
+task.spawn(snapPickupsToGround)
 
 -- Animación de giro y flotación de los modelos 3D de armas
 RunService.Heartbeat:Connect(function()
