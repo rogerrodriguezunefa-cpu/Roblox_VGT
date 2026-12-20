@@ -2,6 +2,8 @@
 -- ReplicatedStorage/Shared/ArcadeChassisSimulation.luau
 -- Simulación física compartida (Cliente para el conductor, Servidor para bots/vehículos vacíos).
 
+local Players = game:GetService("Players")
+
 local ArcadeChassisSimulation = {}
 
 export type ChassisConfig = {
@@ -129,19 +131,40 @@ local function getOrCreateState(vehicle: Model): SimState
 	return state
 end
 
-local function getWheelRestRotation(chassis: BasePart, wheel: BasePart): CFrame
-	local rx = wheel:GetAttribute("RestRotX")
-	local ry = wheel:GetAttribute("RestRotY")
-	local rz = wheel:GetAttribute("RestRotZ")
-	if typeof(rx) == "number" and typeof(ry) == "number" and typeof(rz) == "number" then
-		return CFrame.fromEulerAnglesXYZ(rx, ry, rz)
+-- Calcula la orientación de reposo de una rueda relativa al Chassis, garantizando que su EJE (la dimensión
+-- más delgada del MeshPart = ancho del neumático) quede SIEMPRE alineado con el eje X (derecha) del Chassis.
+-- Así el giro se aplica sobre el eje real de la rueda, sin importar cómo Import 3D orientó el MeshPart.
+function ArcadeChassisSimulation.ComputeWheelRest(chassisCF: CFrame, wheel: BasePart): CFrame
+	local rest = chassisCF.Rotation:Inverse() * wheel.CFrame.Rotation
+	local s = wheel.Size
+	local localAxle = if s.X <= s.Y and s.X <= s.Z then Vector3.xAxis elseif s.Y <= s.Z then Vector3.yAxis else Vector3.zAxis
+	local axleInChassis = rest:VectorToWorldSpace(localAxle)
+	local target = if axleInChassis.X >= 0 then Vector3.xAxis else -Vector3.xAxis
+	if axleInChassis:Dot(target) < 0.999 then
+		rest = CFrame.fromRotationBetweenVectors(axleInChassis, target) * rest
 	end
-	local restRotCF = chassis.CFrame.Rotation:Inverse() * wheel.CFrame.Rotation
-	local cx, cy, cz = restRotCF:ToEulerAnglesXYZ()
-	wheel:SetAttribute("RestRotX", cx)
-	wheel:SetAttribute("RestRotY", cy)
-	wheel:SetAttribute("RestRotZ", cz)
-	return CFrame.fromEulerAnglesXYZ(cx, cy, cz)
+	return rest
+end
+
+local function getWheelRestRotation(chassis: BasePart, wheel: BasePart): CFrame
+	local cached = wheel:GetAttribute("WheelRestCF")
+	if typeof(cached) == "CFrame" then
+		return cached
+	end
+	local rest = ArcadeChassisSimulation.ComputeWheelRest(chassis.CFrame, wheel)
+	wheel:SetAttribute("WheelRestCF", rest)
+	return rest
+end
+
+-- Excluir el vehículo y TODOS los personajes de los rayos (el avatar sentado no debe contar como "suelo")
+local function refreshRayFilter(state: SimState, vehicle: Model)
+	local list: { Instance } = { vehicle }
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr.Character then
+			table.insert(list, plr.Character)
+		end
+	end
+	state.RayParams.FilterDescendantsInstances = list
 end
 
 local function getOrCreateWheelWeld(chassis: BasePart, wheel: BasePart): Weld
@@ -211,6 +234,7 @@ function ArcadeChassisSimulation.Step(vehicle: Model, dt: number)
 	end
 
 	local state = getOrCreateState(vehicle)
+	refreshRayFilter(state, vehicle)
 	local CONFIG = ArcadeChassisSimulation.GetConfig(vehicle)
 
 	local corners = {
@@ -347,8 +371,9 @@ function ArcadeChassisSimulation.Step(vehicle: Model, dt: number)
 	end
 
 	-- Rescate continuo si el chasis cae por debajo del terreno (aunque haya 1 rueda apoyada o choque inclinado)
-	local rescueRay = workspace:Raycast(chassis.Position + Vector3.new(0, 8, 0), Vector3.new(0, -10, 0), state.RayParams)
-	if rescueRay and chassis.Position.Y < rescueRay.Position.Y + (chassis.Size.Y * 0.42) then
+	-- (Rayo corto desde el centro del chasis: nunca puede detectar el techo, armas ni al piloto como "suelo")
+	local rescueRay = workspace:Raycast(chassis.Position + Vector3.new(0, chassis.Size.Y * 0.5, 0), Vector3.new(0, -(chassis.Size.Y + 2), 0), state.RayParams)
+	if rescueRay and rescueRay.Normal.Y > 0.6 and chassis.Position.Y < rescueRay.Position.Y + (chassis.Size.Y * 0.42) then
 		local look = chassis.CFrame.LookVector
 		local yaw = math.atan2(-look.X, -look.Z)
 		chassis.CFrame = CFrame.new(Vector3.new(chassis.Position.X, rescueRay.Position.Y + (chassis.Size.Y * 0.5) + CONFIG.WheelRadius * 0.5, chassis.Position.Z)) * CFrame.Angles(0, yaw, 0)

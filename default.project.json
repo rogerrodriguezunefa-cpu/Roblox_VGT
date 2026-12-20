@@ -15,6 +15,9 @@
       },
       "ProjectileModels": {
         "$path": "src/ReplicatedStorage/ProjectileModels"
+      },
+      "VehicleMeshes": {
+        "$path": "src/ReplicatedStorage/VehicleMeshes"
       }
     },
     "ServerScriptService": {

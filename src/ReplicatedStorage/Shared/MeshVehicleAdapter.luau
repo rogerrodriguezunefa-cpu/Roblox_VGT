@@ -6,6 +6,7 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(script.Parent:WaitForChild("Config"))
+local ArcadeChassisSimulation = require(script.Parent:WaitForChild("ArcadeChassisSimulation"))
 
 local MeshVehicleAdapter = {}
 
@@ -202,12 +203,21 @@ function MeshVehicleAdapter.BuildFromMesh(
 			setAllDescendantsPhysics(child, false, true)
 			child.Name = info.Name
 
-			-- Guardar la orientación de reposo exacta de Blender relativa al Chassis
-			local restRotCF = chassis.CFrame.Rotation:Inverse() * child.CFrame.Rotation
-			local rx, ry, rz = restRotCF:ToEulerAnglesXYZ()
-			child:SetAttribute("RestRotX", rx)
-			child:SetAttribute("RestRotY", ry)
-			child:SetAttribute("RestRotZ", rz)
+			-- Orientación de reposo con el eje de la rueda (dimensión más delgada) forzado al eje X del Chassis
+			local restCF = ArcadeChassisSimulation.ComputeWheelRest(chassis.CFrame, child)
+			child:SetAttribute("WheelRestCF", restCF)
+
+			-- Quitar uniones heredadas del import que puedan pelear con el Weld visual
+			for _, d in ipairs(child:GetDescendants()) do
+				if d:IsA("WeldConstraint") or d:IsA("JointInstance") then
+					d:Destroy()
+				end
+			end
+			for _, d in ipairs(child:GetDescendants()) do
+				if d:IsA("BasePart") then
+					weldParts(child, d)
+				end
+			end
 
 			child.Parent = wheelsFolder
 
@@ -216,12 +226,12 @@ function MeshVehicleAdapter.BuildFromMesh(
 			wheelWeld.Name = "WheelVisualWeld"
 			wheelWeld.Part0 = chassis
 			wheelWeld.Part1 = child
-			wheelWeld.C0 = chassis.CFrame:ToObjectSpace(child.CFrame)
+			wheelWeld.C0 = CFrame.new(chassis.CFrame:PointToObjectSpace(child.Position)) * restCF
 			wheelWeld.C1 = CFrame.new()
 			wheelWeld.Parent = child
 
 			-- Estimar radio real de la rueda importada
-			wheelRadiusEstimate = math.max(1.0, math.max(child.Size.X, child.Size.Y, child.Size.Z) * 0.5)
+			wheelRadiusEstimate = math.clamp(math.max(child.Size.X, child.Size.Y, child.Size.Z) * 0.5, 1.0, 3.0)
 
 			-- Guardar posición local relativa al chassis para ubicar el Spring justo en la base inferior de la carrocería
 			local localPos = chassis.CFrame:PointToObjectSpace(child.Position)

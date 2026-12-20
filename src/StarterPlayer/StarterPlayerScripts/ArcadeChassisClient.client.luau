@@ -10,6 +10,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local ArcadeChassisSimulation = require(Shared:WaitForChild("ArcadeChassisSimulation"))
 
 local player = Players.LocalPlayer
+print("[ArcadeChassis] Cliente v3 cargado (eje de ruedas auto-detectado + rayos sin piloto)")
 
 RunService.Heartbeat:Connect(function(dt: number)
 	local character = player.Character
