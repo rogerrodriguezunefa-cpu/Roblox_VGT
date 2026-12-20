@@ -204,6 +204,8 @@ viewport.CurrentCamera = vpCam
 
 local previewCar: Model? = nil
 local previewAngle = 0
+local previewCenter = Vector3.new(0, 1.0, 0)
+local previewDist = 22
 
 local factionBadge = Instance.new("TextLabel")
 factionBadge.Size = UDim2.new(1, -20, 0, 20)
@@ -334,6 +336,9 @@ local function refreshVehiclePreview()
 		end
 		car.Parent = worldModel
 		previewCar = car
+		local boxCF, boxSize = car:GetBoundingBox()
+		previewCenter = boxCF.Position
+		previewDist = math.max(14, boxSize.Magnitude * 0.92)
 	end
 end
 
@@ -1209,9 +1214,8 @@ updatePhaseUI()
 RunService.RenderStepped:Connect(function(dt: number)
 	if lobbyGui.Enabled and previewCar and previewCar.PrimaryPart then
 		previewAngle += dt * 0.75
-		local dist = 22
-		local camPos = Vector3.new(math.sin(previewAngle) * dist, 8.5, math.cos(previewAngle) * dist)
-		vpCam.CFrame = CFrame.lookAt(camPos, Vector3.new(0, 2.0, 0))
+		local camPos = previewCenter + Vector3.new(math.sin(previewAngle) * previewDist, previewDist * 0.30, math.cos(previewAngle) * previewDist)
+		vpCam.CFrame = CFrame.lookAt(camPos, previewCenter)
 	end
 
 	-- Modo Espectador
