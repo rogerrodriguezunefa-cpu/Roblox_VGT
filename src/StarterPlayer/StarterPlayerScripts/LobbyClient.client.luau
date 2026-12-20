@@ -1,7 +1,7 @@
 --!strict
 -- StarterPlayer/StarterPlayerScripts/LobbyClient.client.luau
--- Lobby estilo Roblox (salas de 2-6 jugadores, selector 3D de vehículo, arena, 3 modos, bots opcionales + dificultad)
--- y Modo Espectador automático para "Último en Pie" o jugadores que entran a mitad de partida.
+-- Lobby UI estilo Roblox (2 pestañas: Crear Partida / Salas Activas, podio 3D centrado con GetBoundingBox,
+-- configuraciones claras numeradas, Sala de Espera con chips editables para el Host y Modo Espectador).
 
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
@@ -46,6 +46,25 @@ table.sort(ARENA_IDS)
 local MODE_ORDER = { "FFA", "TeamDeathmatch", "LastCarStanding" }
 local DIFF_ORDER = { "Easy", "Medium", "Hard" }
 
+-- Paleta visual limpia (contraste alto, estilo retro-moderno)
+local PALETTE = {
+	BgDark = Color3.fromRGB(13, 16, 23),
+	Panel = Color3.fromRGB(20, 25, 35),
+	Card = Color3.fromRGB(26, 32, 45),
+	Inset = Color3.fromRGB(14, 18, 26),
+	Control = Color3.fromRGB(36, 44, 62),
+	Border = Color3.fromRGB(76, 90, 122),
+	Accent = Color3.fromRGB(240, 118, 30),
+	Gold = Color3.fromRGB(255, 208, 72),
+	Blue = Color3.fromRGB(58, 152, 248),
+	Green = Color3.fromRGB(46, 170, 82),
+	Red = Color3.fromRGB(165, 52, 52),
+	Amber = Color3.fromRGB(212, 148, 34),
+	TextMain = Color3.fromRGB(245, 248, 255),
+	TextSub = Color3.fromRGB(172, 185, 210),
+	TextDim = Color3.fromRGB(122, 134, 158),
+}
+
 -- Estado local del Lobby y Creación de Sala
 local selectedVehicleIdx = math.max(1, table.find(VEHICLE_IDS, "Rattler") or 1)
 local draftMode = "FFA"
@@ -53,6 +72,7 @@ local draftArenaIdx = math.max(1, table.find(ARENA_IDS, "GhostTown") or 1)
 local draftMaxPlayers = 6
 local draftFillBots = true
 local draftDifficulty = "Medium"
+local activeTab: "Create" | "Rooms" = "Create"
 
 type RoomMember = {
 	UserId: number,
@@ -94,12 +114,36 @@ local function makeCorner(parent: Instance, radius: number)
 	c.Parent = parent
 end
 
-local function makeStroke(parent: Instance, color: Color3, thickness: number?, transparency: number?)
+local function makeStroke(parent: Instance, color: Color3, thickness: number?, transparency: number?): UIStroke
 	local s = Instance.new("UIStroke")
 	s.Color = color
-	s.Thickness = thickness or 1.5
-	s.Transparency = transparency or 0.35
+	s.Thickness = thickness or 1.4
+	s.Transparency = transparency or 0.4
 	s.Parent = parent
+	return s
+end
+
+local function addPadding(parent: Instance, padX: number, padY: number)
+	local p = Instance.new("UIPadding")
+	p.PaddingLeft = UDim.new(0, padX)
+	p.PaddingRight = UDim.new(0, padX)
+	p.PaddingTop = UDim.new(0, padY)
+	p.PaddingBottom = UDim.new(0, padY)
+	p.Parent = parent
+end
+
+local function styleTextBounds(labelOrBtn: GuiObject, minSize: number, maxSize: number)
+	local constraint = Instance.new("UITextSizeConstraint")
+	constraint.MinTextSize = minSize
+	constraint.MaxTextSize = maxSize
+	constraint.Parent = labelOrBtn
+end
+
+local function styleButton(btn: TextButton, maxTextSize: number?)
+	btn.AutoButtonColor = true
+	btn.TextScaled = true
+	addPadding(btn, 8, 3)
+	styleTextBounds(btn, 10, maxTextSize or 14)
 end
 
 local function getModeLabel(modeId: string): string
@@ -115,6 +159,19 @@ local function getArenaDisplayName(arenaId: string): string
 	return if a then a.DisplayName else arenaId
 end
 
+local function countRoomTeams(room: RoomData): (number, number)
+	local vig = 0
+	local coy = 0
+	for _, m in ipairs(room.Members) do
+		if m.Team == "Coyotes" then
+			coy += 1
+		else
+			vig += 1
+		end
+	end
+	return vig, coy
+end
+
 -- ==========================================
 -- SCREENGUI DEL LOBBY (V8_LobbyUI)
 -- ==========================================
@@ -128,11 +185,10 @@ lobbyGui.Parent = playerGui
 
 local backdrop = Instance.new("Frame")
 backdrop.Size = UDim2.fromScale(1, 1)
-backdrop.BackgroundColor3 = Color3.fromRGB(10, 12, 18)
-backdrop.BackgroundTransparency = 0.25
+backdrop.BackgroundColor3 = Color3.fromRGB(8, 10, 16)
+backdrop.BackgroundTransparency = 0.22
 backdrop.Parent = lobbyGui
 
--- Botón invisible Modal para liberar el cursor en el Lobby
 local modalBtn = Instance.new("TextButton")
 modalBtn.Size = UDim2.new(0, 0, 0, 0)
 modalBtn.BackgroundTransparency = 1
@@ -143,56 +199,80 @@ modalBtn.Parent = backdrop
 local mainCard = Instance.new("Frame")
 mainCard.Name = "MainLobbyCard"
 mainCard.AnchorPoint = Vector2.new(0.5, 0.5)
-mainCard.Position = UDim2.fromScale(0.5, 0.53)
-mainCard.Size = UDim2.fromScale(0.94, 0.84)
-mainCard.BackgroundColor3 = Color3.fromRGB(16, 19, 27)
-mainCard.BackgroundTransparency = 0.04
+mainCard.Position = UDim2.fromScale(0.5, 0.52)
+mainCard.Size = UDim2.fromScale(0.94, 0.88)
+mainCard.BackgroundColor3 = PALETTE.BgDark
+mainCard.BackgroundTransparency = 0.03
 mainCard.Parent = backdrop
 makeCorner(mainCard, 14)
-makeStroke(mainCard, Color3.fromRGB(245, 130, 35), 2, 0.25)
+makeStroke(mainCard, PALETTE.Accent, 2, 0.2)
 
 local sizeConstraint = Instance.new("UISizeConstraint")
-sizeConstraint.MaxSize = Vector2.new(980, 560)
+sizeConstraint.MaxSize = Vector2.new(1020, 600)
 sizeConstraint.Parent = mainCard
 
--- Encabezado del Lobby
+-- Encabezado limpio con título, subtítulo e idioma
 local header = Instance.new("Frame")
-header.Size = UDim2.new(1, -24, 0, 42)
-header.Position = UDim2.new(0, 12, 0, 8)
+header.Size = UDim2.new(1, -28, 0, 48)
+header.Position = UDim2.new(0, 14, 0, 10)
 header.BackgroundTransparency = 1
 header.Parent = mainCard
 
 local titleLbl = Instance.new("TextLabel")
-titleLbl.Size = UDim2.new(1, 0, 1, 0)
+titleLbl.Size = UDim2.new(1, -80, 0, 28)
 titleLbl.BackgroundTransparency = 1
 titleLbl.Font = Enum.Font.GothamBlack
-titleLbl.TextColor3 = Color3.fromRGB(255, 210, 75)
-titleLbl.TextScaled = true
+titleLbl.TextColor3 = PALETTE.Gold
 titleLbl.TextXAlignment = Enum.TextXAlignment.Left
+titleLbl.TextSize = 24
 titleLbl.Text = I18n.T("LOBBY_TITLE")
 titleLbl.Parent = header
 
+local subtitleLbl = Instance.new("TextLabel")
+subtitleLbl.Size = UDim2.new(1, -80, 0, 16)
+subtitleLbl.Position = UDim2.new(0, 0, 0, 29)
+subtitleLbl.BackgroundTransparency = 1
+subtitleLbl.Font = Enum.Font.GothamBold
+subtitleLbl.TextColor3 = PALETTE.TextSub
+subtitleLbl.TextXAlignment = Enum.TextXAlignment.Left
+subtitleLbl.TextSize = 11
+subtitleLbl.Text = I18n.T("LOBBY_SUBTITLE")
+subtitleLbl.Parent = header
+
+local langBtn = Instance.new("TextButton")
+langBtn.Size = UDim2.new(0, 64, 0, 34)
+langBtn.Position = UDim2.new(1, -64, 0, 6)
+langBtn.BackgroundColor3 = PALETTE.Control
+langBtn.Font = Enum.Font.GothamBlack
+langBtn.TextColor3 = PALETTE.Gold
+langBtn.Text = string.upper(I18n.Lang)
+langBtn.Parent = header
+makeCorner(langBtn, 8)
+makeStroke(langBtn, PALETTE.Border, 1.2, 0.35)
+styleButton(langBtn, 13)
+
 -- ==========================================
--- PANEL IZQUIERDO: SELECTOR 3D DE VEHÍCULO
+-- PANEL IZQUIERDO (38%): PODIO 3D DEL VEHÍCULO
 -- ==========================================
 local leftPanel = Instance.new("Frame")
 leftPanel.Name = "VehiclePanel"
-leftPanel.Size = UDim2.new(0.40, -14, 1, -64)
-leftPanel.Position = UDim2.new(0, 12, 0, 52)
-leftPanel.BackgroundColor3 = Color3.fromRGB(22, 26, 36)
+leftPanel.Size = UDim2.new(0.38, -16, 1, -76)
+leftPanel.Position = UDim2.new(0, 14, 0, 64)
+leftPanel.BackgroundColor3 = PALETTE.Panel
 leftPanel.Parent = mainCard
-makeCorner(leftPanel, 10)
-makeStroke(leftPanel, Color3.fromRGB(85, 100, 135), 1.2, 0.5)
+makeCorner(leftPanel, 12)
+makeStroke(leftPanel, PALETTE.Border, 1.2, 0.5)
 
 local viewport = Instance.new("ViewportFrame")
-viewport.Size = UDim2.new(1, -16, 0.48, 0)
-viewport.Position = UDim2.new(0, 8, 0, 8)
-viewport.BackgroundColor3 = Color3.fromRGB(14, 17, 24)
-viewport.Ambient = Color3.fromRGB(190, 200, 220)
+viewport.Size = UDim2.new(1, -20, 0.46, 0)
+viewport.Position = UDim2.new(0, 10, 0, 10)
+viewport.BackgroundColor3 = PALETTE.Inset
+viewport.Ambient = Color3.fromRGB(195, 205, 225)
 viewport.LightColor = Color3.fromRGB(255, 250, 235)
 viewport.LightDirection = Vector3.new(-1, -1.2, -1)
 viewport.Parent = leftPanel
-makeCorner(viewport, 8)
+makeCorner(viewport, 10)
+makeStroke(viewport, PALETTE.Border, 1, 0.65)
 
 local worldModel = Instance.new("WorldModel")
 worldModel.Parent = viewport
@@ -202,85 +282,124 @@ vpCam.FieldOfView = 45
 vpCam.Parent = viewport
 viewport.CurrentCamera = vpCam
 
+local vehCounterBadge = Instance.new("TextLabel")
+vehCounterBadge.Size = UDim2.new(0, 62, 0, 20)
+vehCounterBadge.Position = UDim2.new(1, -70, 1, -26)
+vehCounterBadge.BackgroundColor3 = Color3.fromRGB(10, 13, 20)
+vehCounterBadge.BackgroundTransparency = 0.25
+vehCounterBadge.Font = Enum.Font.GothamBold
+vehCounterBadge.TextColor3 = PALETTE.TextSub
+vehCounterBadge.TextSize = 11
+vehCounterBadge.Text = "1 / " .. tostring(#VEHICLE_IDS)
+vehCounterBadge.Parent = viewport
+makeCorner(vehCounterBadge, 5)
+
 local previewCar: Model? = nil
 local previewAngle = 0
 local previewCenter = Vector3.new(0, 1.0, 0)
 local previewDist = 22
 
+-- Insignia de facción con alto contraste (fondo oscuro + borde/texto de color)
 local factionBadge = Instance.new("TextLabel")
-factionBadge.Size = UDim2.new(1, -20, 0, 20)
-factionBadge.Position = UDim2.new(0, 10, 0.50, 6)
-factionBadge.BackgroundColor3 = Color3.fromRGB(40, 75, 130)
-factionBadge.Font = Enum.Font.GothamBold
-factionBadge.TextColor3 = Color3.fromRGB(255, 255, 255)
+factionBadge.Size = UDim2.new(1, -20, 0, 22)
+factionBadge.Position = UDim2.new(0, 10, 0.48, 8)
+factionBadge.BackgroundColor3 = PALETTE.Inset
+factionBadge.Font = Enum.Font.GothamBlack
+factionBadge.TextColor3 = PALETTE.Blue
 factionBadge.TextScaled = true
-factionBadge.Text = "VIGILANTES"
+factionBadge.Text = "THE VIGILANTES"
 factionBadge.Parent = leftPanel
-makeCorner(factionBadge, 5)
+makeCorner(factionBadge, 6)
+local factionStroke = makeStroke(factionBadge, PALETTE.Blue, 1.4, 0.2)
+styleTextBounds(factionBadge, 10, 12)
 
-local vehNameLbl = Instance.new("TextLabel")
-vehNameLbl.Size = UDim2.new(1, -92, 0, 30)
-vehNameLbl.Position = UDim2.new(0, 46, 0.56, 4)
-vehNameLbl.BackgroundTransparency = 1
-vehNameLbl.Font = Enum.Font.GothamBlack
-vehNameLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
-vehNameLbl.TextScaled = true
-vehNameLbl.Text = "RATTLER"
-vehNameLbl.Parent = leftPanel
+local vehNavRow = Instance.new("Frame")
+vehNavRow.Size = UDim2.new(1, -20, 0, 36)
+vehNavRow.Position = UDim2.new(0, 10, 0.54, 8)
+vehNavRow.BackgroundTransparency = 1
+vehNavRow.Parent = leftPanel
 
 local prevVehBtn = Instance.new("TextButton")
-prevVehBtn.Size = UDim2.new(0, 34, 0, 30)
-prevVehBtn.Position = UDim2.new(0, 8, 0.56, 4)
-prevVehBtn.BackgroundColor3 = Color3.fromRGB(38, 46, 66)
+prevVehBtn.Size = UDim2.new(0, 38, 1, 0)
+prevVehBtn.BackgroundColor3 = PALETTE.Control
 prevVehBtn.Font = Enum.Font.GothamBlack
-prevVehBtn.TextColor3 = Color3.fromRGB(255, 215, 95)
-prevVehBtn.TextSize = 16
+prevVehBtn.TextColor3 = PALETTE.Gold
 prevVehBtn.Text = "<"
-prevVehBtn.Parent = leftPanel
-makeCorner(prevVehBtn, 6)
+prevVehBtn.Parent = vehNavRow
+makeCorner(prevVehBtn, 8)
+makeStroke(prevVehBtn, PALETTE.Border, 1, 0.5)
+styleButton(prevVehBtn, 16)
+
+local vehNameLbl = Instance.new("TextLabel")
+vehNameLbl.Size = UDim2.new(1, -88, 1, 0)
+vehNameLbl.Position = UDim2.new(0, 44, 0, 0)
+vehNameLbl.BackgroundTransparency = 1
+vehNameLbl.Font = Enum.Font.GothamBlack
+vehNameLbl.TextColor3 = PALETTE.TextMain
+vehNameLbl.TextScaled = true
+vehNameLbl.Text = "RATTLER"
+vehNameLbl.Parent = vehNavRow
+styleTextBounds(vehNameLbl, 14, 21)
 
 local nextVehBtn = Instance.new("TextButton")
-nextVehBtn.Size = UDim2.new(0, 34, 0, 30)
-nextVehBtn.Position = UDim2.new(1, -42, 0.56, 4)
-nextVehBtn.BackgroundColor3 = Color3.fromRGB(38, 46, 66)
+nextVehBtn.Size = UDim2.new(0, 38, 1, 0)
+nextVehBtn.Position = UDim2.new(1, -38, 0, 0)
+nextVehBtn.BackgroundColor3 = PALETTE.Control
 nextVehBtn.Font = Enum.Font.GothamBlack
-nextVehBtn.TextColor3 = Color3.fromRGB(255, 215, 95)
-nextVehBtn.TextSize = 16
+nextVehBtn.TextColor3 = PALETTE.Gold
 nextVehBtn.Text = ">"
-nextVehBtn.Parent = leftPanel
-makeCorner(nextVehBtn, 6)
+nextVehBtn.Parent = vehNavRow
+makeCorner(nextVehBtn, 8)
+makeStroke(nextVehBtn, PALETTE.Border, 1, 0.5)
+styleButton(nextVehBtn, 16)
 
 local specialLbl = Instance.new("TextLabel")
-specialLbl.Size = UDim2.new(1, -16, 0, 20)
-specialLbl.Position = UDim2.new(0, 8, 0.64, 4)
+specialLbl.Size = UDim2.new(1, -20, 0, 18)
+specialLbl.Position = UDim2.new(0, 10, 0.63, 6)
 specialLbl.BackgroundTransparency = 1
-specialLbl.Font = Enum.Font.GothamBold
-specialLbl.TextColor3 = Color3.fromRGB(120, 245, 130)
+specialLbl.Font = Enum.Font.GothamBlack
+specialLbl.TextColor3 = Color3.fromRGB(110, 240, 128)
 specialLbl.TextScaled = true
-specialLbl.Text = "ESPECIAL"
+specialLbl.Text = "★ ESPECIAL"
 specialLbl.Parent = leftPanel
+styleTextBounds(specialLbl, 10, 13)
 
-local function createStatRow(yScale: number, labelText: string, barColor: Color3): Frame
+local specialDescLbl = Instance.new("TextLabel")
+specialDescLbl.Size = UDim2.new(1, -20, 0, 26)
+specialDescLbl.Position = UDim2.new(0, 10, 0.68, 4)
+specialDescLbl.BackgroundTransparency = 1
+specialDescLbl.Font = Enum.Font.Gotham
+specialDescLbl.TextColor3 = PALETTE.TextSub
+specialDescLbl.TextWrapped = true
+specialDescLbl.TextScaled = true
+specialDescLbl.Text = ""
+specialDescLbl.Parent = leftPanel
+styleTextBounds(specialDescLbl, 9, 11)
+
+local statLabels: { { Label: TextLabel, Key: string } } = {}
+local function createStatRow(yScale: number, key: string, barColor: Color3): Frame
 	local row = Instance.new("Frame")
-	row.Size = UDim2.new(1, -16, 0, 18)
-	row.Position = UDim2.new(0, 8, yScale, 0)
+	row.Size = UDim2.new(1, -20, 0, 18)
+	row.Position = UDim2.new(0, 10, yScale, 0)
 	row.BackgroundTransparency = 1
 	row.Parent = leftPanel
 
 	local lbl = Instance.new("TextLabel")
-	lbl.Size = UDim2.new(0.38, 0, 1, 0)
+	lbl.Size = UDim2.new(0.36, 0, 1, 0)
 	lbl.BackgroundTransparency = 1
 	lbl.Font = Enum.Font.GothamBold
-	lbl.TextColor3 = Color3.fromRGB(190, 200, 220)
+	lbl.TextColor3 = PALETTE.TextSub
 	lbl.TextXAlignment = Enum.TextXAlignment.Left
 	lbl.TextScaled = true
-	lbl.Text = labelText
+	lbl.Text = I18n.T(key)
 	lbl.Parent = row
+	styleTextBounds(lbl, 9, 12)
+	table.insert(statLabels, { Label = lbl, Key = key })
 
 	local bg = Instance.new("Frame")
-	bg.Size = UDim2.new(0.60, 0, 0.65, 0)
-	bg.Position = UDim2.new(0.40, 0, 0.175, 0)
-	bg.BackgroundColor3 = Color3.fromRGB(36, 42, 56)
+	bg.Size = UDim2.new(0.62, 0, 0.62, 0)
+	bg.Position = UDim2.new(0.38, 0, 0.19, 0)
+	bg.BackgroundColor3 = PALETTE.Inset
 	bg.BorderSizePixel = 0
 	bg.Parent = row
 	makeCorner(bg, 4)
@@ -294,9 +413,9 @@ local function createStatRow(yScale: number, labelText: string, barColor: Color3
 	return fill
 end
 
-local spdFill = createStatRow(0.73, I18n.T("STAT_SPEED"), Color3.fromRGB(65, 195, 255))
-local armFill = createStatRow(0.81, I18n.T("STAT_ARMOR"), Color3.fromRGB(90, 225, 115))
-local spcFill = createStatRow(0.89, I18n.T("STAT_SPECIAL"), Color3.fromRGB(255, 165, 50))
+local spdFill = createStatRow(0.76, "STAT_SPEED", Color3.fromRGB(65, 195, 255))
+local armFill = createStatRow(0.83, "STAT_ARMOR", Color3.fromRGB(90, 225, 115))
+local spcFill = createStatRow(0.90, "STAT_SPECIAL", Color3.fromRGB(255, 165, 50))
 
 local function refreshVehiclePreview()
 	local vId = VEHICLE_IDS[selectedVehicleIdx]
@@ -306,9 +425,12 @@ local function refreshVehiclePreview()
 	end
 	local faction = CampaignData.GetFactionForVehicle(vId)
 	factionBadge.Text = string.upper(faction.Name)
-	factionBadge.BackgroundColor3 = faction.Color
+	factionBadge.TextColor3 = faction.Color
+	factionStroke.Color = faction.Color
+	vehCounterBadge.Text = string.format("%d / %d", selectedVehicleIdx, #VEHICLE_IDS)
 	vehNameLbl.Text = string.upper(vCfg.DisplayName)
 	specialLbl.Text = "★ " .. string.upper(vCfg.SpecialName)
+	specialDescLbl.Text = I18n.T("DESC_" .. vId)
 	spdFill.Size = UDim2.fromScale(math.clamp((vCfg.MaxSpeed or 60) / 85, 0.15, 1), 1)
 	armFill.Size = UDim2.fromScale(math.clamp((vCfg.MaxHealth or 100) / 160, 0.15, 1), 1)
 	spcFill.Size = UDim2.fromScale(math.clamp((vCfg.SpecialDamage or 35) / 60, 0.15, 1), 1)
@@ -355,226 +477,313 @@ nextVehBtn.MouseButton1Click:Connect(function()
 end)
 
 -- ==========================================
--- PANEL DERECHO: BROWSER / CREAR / SALA DE ESPERA
+-- PANEL DERECHO (62%): 2 PESTAÑAS + SALA DE ESPERA
 -- ==========================================
 local rightPanel = Instance.new("Frame")
 rightPanel.Name = "RoomsPanel"
-rightPanel.Size = UDim2.new(0.60, -14, 1, -64)
-rightPanel.Position = UDim2.new(0.40, 2, 0, 52)
-rightPanel.BackgroundColor3 = Color3.fromRGB(22, 26, 36)
+rightPanel.Size = UDim2.new(0.62, -18, 1, -76)
+rightPanel.Position = UDim2.new(0.38, 4, 0, 64)
+rightPanel.BackgroundColor3 = PALETTE.Panel
 rightPanel.Parent = mainCard
-makeCorner(rightPanel, 10)
-makeStroke(rightPanel, Color3.fromRGB(85, 100, 135), 1.2, 0.5)
+makeCorner(rightPanel, 12)
+makeStroke(rightPanel, PALETTE.Border, 1.2, 0.5)
 
--- Vista 1: Lista de Salas + Crear Partida
+-- Vista 1: Browser con 2 pestañas claras (CREAR PARTIDA | SALAS ACTIVAS)
 local browserView = Instance.new("Frame")
 browserView.Size = UDim2.fromScale(1, 1)
 browserView.BackgroundTransparency = 1
 browserView.Parent = rightPanel
 
-local roomsHeader = Instance.new("TextLabel")
-roomsHeader.Size = UDim2.new(1, -20, 0, 24)
-roomsHeader.Position = UDim2.new(0, 10, 0, 8)
-roomsHeader.BackgroundTransparency = 1
-roomsHeader.Font = Enum.Font.GothamBlack
-roomsHeader.TextColor3 = Color3.fromRGB(165, 205, 255)
-roomsHeader.TextXAlignment = Enum.TextXAlignment.Left
-roomsHeader.TextSize = 14
-roomsHeader.Text = I18n.T("ACTIVE_ROOMS")
-roomsHeader.Parent = browserView
+local tabBar = Instance.new("Frame")
+tabBar.Size = UDim2.new(1, -24, 0, 38)
+tabBar.Position = UDim2.new(0, 12, 0, 12)
+tabBar.BackgroundColor3 = PALETTE.Inset
+tabBar.Parent = browserView
+makeCorner(tabBar, 8)
+addPadding(tabBar, 4, 4)
 
-local roomsScroll = Instance.new("ScrollingFrame")
-roomsScroll.Size = UDim2.new(1, -20, 0.36, 0)
-roomsScroll.Position = UDim2.new(0, 10, 0, 34)
-roomsScroll.BackgroundColor3 = Color3.fromRGB(14, 17, 25)
-roomsScroll.BorderSizePixel = 0
-roomsScroll.ScrollBarThickness = 5
-roomsScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-roomsScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
-roomsScroll.Parent = browserView
-makeCorner(roomsScroll, 8)
+local tabCreateBtn = Instance.new("TextButton")
+tabCreateBtn.Size = UDim2.new(0.5, -3, 1, 0)
+tabCreateBtn.BackgroundColor3 = PALETTE.Accent
+tabCreateBtn.Font = Enum.Font.GothamBlack
+tabCreateBtn.TextColor3 = PALETTE.TextMain
+tabCreateBtn.Text = I18n.T("CREATE_MATCH")
+tabCreateBtn.Parent = tabBar
+makeCorner(tabCreateBtn, 6)
+styleButton(tabCreateBtn, 13)
 
-local roomsListLayout = Instance.new("UIListLayout")
-roomsListLayout.Padding = UDim.new(0, 6)
-roomsListLayout.Parent = roomsScroll
+local tabRoomsBtn = Instance.new("TextButton")
+tabRoomsBtn.Size = UDim2.new(0.5, -3, 1, 0)
+tabRoomsBtn.Position = UDim2.new(0.5, 3, 0, 0)
+tabRoomsBtn.BackgroundColor3 = PALETTE.Control
+tabRoomsBtn.Font = Enum.Font.GothamBlack
+tabRoomsBtn.TextColor3 = PALETTE.TextSub
+tabRoomsBtn.Text = I18n.T("ACTIVE_ROOMS") .. " (0)"
+tabRoomsBtn.Parent = tabBar
+makeCorner(tabRoomsBtn, 6)
+styleButton(tabRoomsBtn, 13)
 
-local roomsPadding = Instance.new("UIPadding")
-roomsPadding.PaddingTop = UDim.new(0, 6)
-roomsPadding.PaddingLeft = UDim.new(0, 6)
-roomsPadding.PaddingRight = UDim.new(0, 6)
-roomsPadding.PaddingBottom = UDim.new(0, 6)
-roomsPadding.Parent = roomsScroll
+-- Contenido Pestaña 1: CREAR PARTIDA (espacioso, numerado 1–4 con explicaciones)
+local createTabFrame = Instance.new("Frame")
+createTabFrame.Size = UDim2.new(1, -24, 1, -118)
+createTabFrame.Position = UDim2.new(0, 12, 0, 60)
+createTabFrame.BackgroundTransparency = 1
+createTabFrame.Parent = browserView
 
-local createBox = Instance.new("Frame")
-createBox.Size = UDim2.new(1, -20, 0.56, -42)
-createBox.Position = UDim2.new(0, 10, 0.44, 0)
-createBox.BackgroundColor3 = Color3.fromRGB(17, 21, 30)
-createBox.Parent = browserView
-makeCorner(createBox, 8)
-makeStroke(createBox, Color3.fromRGB(245, 130, 35), 1, 0.5)
+local createStack = Instance.new("UIListLayout")
+createStack.Padding = UDim.new(0, 10)
+createStack.SortOrder = Enum.SortOrder.LayoutOrder
+createStack.Parent = createTabFrame
 
-local createTitle = Instance.new("TextLabel")
-createTitle.Size = UDim2.new(1, -16, 0, 22)
-createTitle.Position = UDim2.new(0, 8, 0, 6)
-createTitle.BackgroundTransparency = 1
-createTitle.Font = Enum.Font.GothamBlack
-createTitle.TextColor3 = Color3.fromRGB(255, 200, 90)
-createTitle.TextXAlignment = Enum.TextXAlignment.Left
-createTitle.TextSize = 13
-createTitle.Text = I18n.T("CREATE_MATCH")
-createTitle.Parent = createBox
+local function makeSection(order: number, height: number, titleKey: string): (Frame, TextLabel)
+	local sec = Instance.new("Frame")
+	sec.Size = UDim2.new(1, 0, 0, height)
+	sec.BackgroundColor3 = PALETTE.Card
+	sec.LayoutOrder = order
+	sec.Parent = createTabFrame
+	makeCorner(sec, 8)
+	makeStroke(sec, PALETTE.Border, 1, 0.68)
+	addPadding(sec, 10, 8)
 
--- Helper para crear fila de pills
-local modeBtns: { [string]: TextButton } = {}
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.new(1, 0, 0, 16)
+	lbl.BackgroundTransparency = 1
+	lbl.Font = Enum.Font.GothamBlack
+	lbl.TextColor3 = PALETTE.Gold
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.TextSize = 11
+	lbl.Text = I18n.T(titleKey)
+	lbl.Parent = sec
+	return sec, lbl
+end
+
+-- Sección 1: Modo de Juego
+local secMode, lblMode = makeSection(1, 86, "LBL_MODE")
 local modeRow = Instance.new("Frame")
-modeRow.Size = UDim2.new(1, -16, 0, 30)
-modeRow.Position = UDim2.new(0, 8, 0, 32)
+modeRow.Size = UDim2.new(1, 0, 0, 32)
+modeRow.Position = UDim2.new(0, 0, 0, 20)
 modeRow.BackgroundTransparency = 1
-modeRow.Parent = createBox
+modeRow.Parent = secMode
 
+local modeBtns: { [string]: TextButton } = {}
+local modeStrokes: { [string]: UIStroke } = {}
 for i, mId in ipairs(MODE_ORDER) do
 	local btn = Instance.new("TextButton")
 	btn.Size = UDim2.new(0.32, 0, 1, 0)
 	btn.Position = UDim2.new((i - 1) * 0.34, 0, 0, 0)
-	btn.BackgroundColor3 = Color3.fromRGB(36, 42, 58)
+	btn.BackgroundColor3 = PALETTE.Control
 	btn.Font = Enum.Font.GothamBold
-	btn.TextColor3 = Color3.fromRGB(225, 230, 240)
-	btn.TextScaled = true
+	btn.TextColor3 = PALETTE.TextMain
 	btn.Text = getModeLabel(mId)
 	btn.Parent = modeRow
 	makeCorner(btn, 6)
+	modeStrokes[mId] = makeStroke(btn, PALETTE.Gold, 1.4, 1)
+	styleButton(btn, 12)
 	modeBtns[mId] = btn
 end
 
--- Fila Arena
-local arenaRow = Instance.new("Frame")
-arenaRow.Size = UDim2.new(1, -16, 0, 30)
-arenaRow.Position = UDim2.new(0, 8, 0, 68)
-arenaRow.BackgroundColor3 = Color3.fromRGB(26, 32, 46)
-arenaRow.Parent = createBox
-makeCorner(arenaRow, 6)
+local modeDescLbl = Instance.new("TextLabel")
+modeDescLbl.Size = UDim2.new(1, 0, 0, 18)
+modeDescLbl.Position = UDim2.new(0, 0, 0, 56)
+modeDescLbl.BackgroundTransparency = 1
+modeDescLbl.Font = Enum.Font.Gotham
+modeDescLbl.TextColor3 = PALETTE.TextSub
+modeDescLbl.TextXAlignment = Enum.TextXAlignment.Left
+modeDescLbl.TextScaled = true
+modeDescLbl.Text = I18n.T("MODE_DESC_FFA")
+modeDescLbl.Parent = secMode
+styleTextBounds(modeDescLbl, 9, 12)
+
+-- Sección 2: Mapa / Arena
+local secArena, lblArena = makeSection(2, 86, "LBL_ARENA")
+local arenaSelector = Instance.new("Frame")
+arenaSelector.Size = UDim2.new(1, 0, 0, 32)
+arenaSelector.Position = UDim2.new(0, 0, 0, 20)
+arenaSelector.BackgroundColor3 = PALETTE.Inset
+arenaSelector.Parent = secArena
+makeCorner(arenaSelector, 6)
 
 local prevArenaBtn = Instance.new("TextButton")
-prevArenaBtn.Size = UDim2.new(0, 34, 1, 0)
-prevArenaBtn.BackgroundColor3 = Color3.fromRGB(38, 46, 66)
+prevArenaBtn.Size = UDim2.new(0, 38, 1, 0)
+prevArenaBtn.BackgroundColor3 = PALETTE.Control
 prevArenaBtn.Font = Enum.Font.GothamBlack
-prevArenaBtn.TextColor3 = Color3.fromRGB(255, 215, 95)
+prevArenaBtn.TextColor3 = PALETTE.Gold
 prevArenaBtn.Text = "<"
-prevArenaBtn.TextSize = 15
-prevArenaBtn.Parent = arenaRow
+prevArenaBtn.Parent = arenaSelector
 makeCorner(prevArenaBtn, 6)
+styleButton(prevArenaBtn, 15)
 
 local arenaNameLbl = Instance.new("TextLabel")
-arenaNameLbl.Size = UDim2.new(1, -76, 1, 0)
-arenaNameLbl.Position = UDim2.new(0, 38, 0, 0)
+arenaNameLbl.Size = UDim2.new(1, -86, 1, 0)
+arenaNameLbl.Position = UDim2.new(0, 43, 0, 0)
 arenaNameLbl.BackgroundTransparency = 1
 arenaNameLbl.Font = Enum.Font.GothamBold
-arenaNameLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+arenaNameLbl.TextColor3 = PALETTE.TextMain
 arenaNameLbl.TextScaled = true
-arenaNameLbl.Text = getArenaDisplayName(ARENA_IDS[draftArenaIdx])
-arenaNameLbl.Parent = arenaRow
+arenaNameLbl.Text = ""
+arenaNameLbl.Parent = arenaSelector
+styleTextBounds(arenaNameLbl, 11, 14)
 
 local nextArenaBtn = Instance.new("TextButton")
-nextArenaBtn.Size = UDim2.new(0, 34, 1, 0)
-nextArenaBtn.Position = UDim2.new(1, -34, 0, 0)
-nextArenaBtn.BackgroundColor3 = Color3.fromRGB(38, 46, 66)
+nextArenaBtn.Size = UDim2.new(0, 38, 1, 0)
+nextArenaBtn.Position = UDim2.new(1, -38, 0, 0)
+nextArenaBtn.BackgroundColor3 = PALETTE.Control
 nextArenaBtn.Font = Enum.Font.GothamBlack
-nextArenaBtn.TextColor3 = Color3.fromRGB(255, 215, 95)
+nextArenaBtn.TextColor3 = PALETTE.Gold
 nextArenaBtn.Text = ">"
-nextArenaBtn.TextSize = 15
-nextArenaBtn.Parent = arenaRow
+nextArenaBtn.Parent = arenaSelector
 makeCorner(nextArenaBtn, 6)
+styleButton(nextArenaBtn, 15)
 
--- Fila Cupo (2-6 jugadores)
+local arenaDescLbl = Instance.new("TextLabel")
+arenaDescLbl.Size = UDim2.new(1, 0, 0, 18)
+arenaDescLbl.Position = UDim2.new(0, 0, 0, 56)
+arenaDescLbl.BackgroundTransparency = 1
+arenaDescLbl.Font = Enum.Font.Gotham
+arenaDescLbl.TextColor3 = PALETTE.TextSub
+arenaDescLbl.TextXAlignment = Enum.TextXAlignment.Left
+arenaDescLbl.TextScaled = true
+arenaDescLbl.Text = ""
+arenaDescLbl.Parent = secArena
+styleTextBounds(arenaDescLbl, 9, 12)
+
+-- Sección 3: Cantidad de Jugadores (2 - 6)
+local secCap, lblCap = makeSection(3, 68, "LBL_PLAYERS")
 local capRow = Instance.new("Frame")
-capRow.Size = UDim2.new(1, -16, 0, 28)
-capRow.Position = UDim2.new(0, 8, 0, 104)
+capRow.Size = UDim2.new(1, 0, 0, 32)
+capRow.Position = UDim2.new(0, 0, 0, 20)
 capRow.BackgroundTransparency = 1
-capRow.Parent = createBox
-
-local capLbl = Instance.new("TextLabel")
-capLbl.Size = UDim2.new(0.28, 0, 1, 0)
-capLbl.BackgroundTransparency = 1
-capLbl.Font = Enum.Font.GothamBold
-capLbl.TextColor3 = Color3.fromRGB(190, 200, 220)
-capLbl.TextXAlignment = Enum.TextXAlignment.Left
-capLbl.TextScaled = true
-capLbl.Text = I18n.T("MAX_PLAYERS") .. ":"
-capLbl.Parent = capRow
+capRow.Parent = secCap
 
 local capBtns: { [number]: TextButton } = {}
 for n = 2, 6 do
 	local btn = Instance.new("TextButton")
-	btn.Size = UDim2.new(0.13, 0, 1, 0)
-	btn.Position = UDim2.new(0.29 + (n - 2) * 0.142, 0, 0, 0)
-	btn.BackgroundColor3 = Color3.fromRGB(36, 42, 58)
+	btn.Size = UDim2.new(0.184, 0, 1, 0)
+	btn.Position = UDim2.new((n - 2) * 0.204, 0, 0, 0)
+	btn.BackgroundColor3 = PALETTE.Control
 	btn.Font = Enum.Font.GothamBlack
-	btn.TextColor3 = Color3.fromRGB(255, 255, 255)
-	btn.TextSize = 13
+	btn.TextColor3 = PALETTE.TextMain
 	btn.Text = tostring(n)
 	btn.Parent = capRow
 	makeCorner(btn, 6)
+	styleButton(btn, 14)
 	capBtns[n] = btn
 end
 
--- Fila Bots + Dificultad
+-- Sección 4: Bots opcionales y Dificultad
+local secBots, lblBots = makeSection(4, 68, "LBL_BOTS")
 local botsRow = Instance.new("Frame")
-botsRow.Size = UDim2.new(1, -16, 0, 30)
-botsRow.Position = UDim2.new(0, 8, 0, 138)
+botsRow.Size = UDim2.new(1, 0, 0, 32)
+botsRow.Position = UDim2.new(0, 0, 0, 20)
 botsRow.BackgroundTransparency = 1
-botsRow.Parent = createBox
+botsRow.Parent = secBots
 
 local botsToggleBtn = Instance.new("TextButton")
 botsToggleBtn.Size = UDim2.new(0.28, 0, 1, 0)
-botsToggleBtn.BackgroundColor3 = Color3.fromRGB(45, 135, 70)
-botsToggleBtn.Font = Enum.Font.GothamBold
-botsToggleBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-botsToggleBtn.TextScaled = true
+botsToggleBtn.BackgroundColor3 = PALETTE.Green
+botsToggleBtn.Font = Enum.Font.GothamBlack
+botsToggleBtn.TextColor3 = PALETTE.TextMain
 botsToggleBtn.Text = I18n.T("BOTS_ON")
 botsToggleBtn.Parent = botsRow
 makeCorner(botsToggleBtn, 6)
+styleButton(botsToggleBtn, 12)
 
 local diffBtns: { [string]: TextButton } = {}
 for i, dId in ipairs(DIFF_ORDER) do
 	local btn = Instance.new("TextButton")
-	btn.Size = UDim2.new(0.22, 0, 1, 0)
-	btn.Position = UDim2.new(0.31 + (i - 1) * 0.23, 0, 0, 0)
-	btn.BackgroundColor3 = Color3.fromRGB(36, 42, 58)
+	btn.Size = UDim2.new(0.21, 0, 1, 0)
+	btn.Position = UDim2.new(0.32 + (i - 1) * 0.23, 0, 0, 0)
+	btn.BackgroundColor3 = PALETTE.Control
 	btn.Font = Enum.Font.GothamBold
-	btn.TextColor3 = Color3.fromRGB(220, 225, 235)
-	btn.TextScaled = true
+	btn.TextColor3 = PALETTE.TextMain
 	btn.Text = getDiffLabel(dId)
 	btn.Parent = botsRow
 	makeCorner(btn, 6)
+	styleButton(btn, 12)
 	diffBtns[dId] = btn
 end
 
+-- Botón principal CREAR SALA (fijo abajo en pestaña Crear)
 local createRoomBtn = Instance.new("TextButton")
-createRoomBtn.Size = UDim2.new(1, -16, 0, 38)
-createRoomBtn.Position = UDim2.new(0, 8, 1, -46)
-createRoomBtn.BackgroundColor3 = Color3.fromRGB(235, 115, 30)
+createRoomBtn.Size = UDim2.new(1, -24, 0, 44)
+createRoomBtn.Position = UDim2.new(0, 12, 1, -54)
+createRoomBtn.BackgroundColor3 = PALETTE.Accent
 createRoomBtn.Font = Enum.Font.GothamBlack
-createRoomBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-createRoomBtn.TextSize = 15
+createRoomBtn.TextColor3 = PALETTE.TextMain
 createRoomBtn.Text = I18n.T("CREATE_ROOM")
-createRoomBtn.Parent = createBox
+createRoomBtn.Parent = browserView
 makeCorner(createRoomBtn, 8)
+makeStroke(createRoomBtn, PALETTE.Gold, 1.4, 0.45)
+styleButton(createRoomBtn, 16)
+
+-- Contenido Pestaña 2: SALAS ACTIVAS
+local roomsTabFrame = Instance.new("ScrollingFrame")
+roomsTabFrame.Size = UDim2.new(1, -24, 1, -72)
+roomsTabFrame.Position = UDim2.new(0, 12, 0, 60)
+roomsTabFrame.BackgroundColor3 = PALETTE.Inset
+roomsTabFrame.BorderSizePixel = 0
+roomsTabFrame.ScrollBarThickness = 6
+roomsTabFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y
+roomsTabFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
+roomsTabFrame.Visible = false
+roomsTabFrame.Parent = browserView
+makeCorner(roomsTabFrame, 8)
+addPadding(roomsTabFrame, 10, 10)
+
+local roomsListLayout = Instance.new("UIListLayout")
+roomsListLayout.Padding = UDim.new(0, 8)
+roomsListLayout.Parent = roomsTabFrame
+
+local function updateTabsUI()
+	local isCreate = (activeTab == "Create")
+	createTabFrame.Visible = isCreate
+	createRoomBtn.Visible = isCreate
+	roomsTabFrame.Visible = not isCreate
+	tabCreateBtn.BackgroundColor3 = if isCreate then PALETTE.Accent else PALETTE.Control
+	tabCreateBtn.TextColor3 = if isCreate then PALETTE.TextMain else PALETTE.TextSub
+	tabRoomsBtn.BackgroundColor3 = if not isCreate then PALETTE.Blue else PALETTE.Control
+	tabRoomsBtn.TextColor3 = if not isCreate then PALETTE.TextMain else PALETTE.TextSub
+end
+
+tabCreateBtn.MouseButton1Click:Connect(function()
+	activeTab = "Create"
+	updateTabsUI()
+end)
+
+tabRoomsBtn.MouseButton1Click:Connect(function()
+	activeTab = "Rooms"
+	updateTabsUI()
+end)
 
 local function refreshDraftControls()
 	for mId, btn in pairs(modeBtns) do
-		btn.BackgroundColor3 = if mId == draftMode then Color3.fromRGB(235, 115, 30) else Color3.fromRGB(36, 42, 58)
+		local selected = (mId == draftMode)
+		btn.BackgroundColor3 = if selected then PALETTE.Accent else PALETTE.Control
+		btn.TextColor3 = if selected then PALETTE.TextMain else PALETTE.TextSub
+		modeStrokes[mId].Transparency = if selected then 0.15 else 1
 	end
+	modeDescLbl.Text = I18n.T("MODE_DESC_" .. draftMode)
+
 	local arenaId = ARENA_IDS[draftArenaIdx]
 	local aCfg = Config.ARENAS[arenaId]
-	arenaNameLbl.Text = if aCfg then (aCfg.DisplayName .. " (" .. aCfg.Location .. ")") else arenaId
+	arenaNameLbl.Text = if aCfg
+		then string.format("%s — %s  (%d/%d)", aCfg.DisplayName, aCfg.Location, draftArenaIdx, #ARENA_IDS)
+		else arenaId
+	arenaDescLbl.Text = I18n.T("ARENA_" .. arenaId)
+
 	for n, btn in pairs(capBtns) do
-		btn.BackgroundColor3 = if n == draftMaxPlayers then Color3.fromRGB(55, 145, 240) else Color3.fromRGB(36, 42, 58)
+		btn.BackgroundColor3 = if n == draftMaxPlayers then PALETTE.Blue else PALETTE.Control
+		btn.TextColor3 = if n == draftMaxPlayers then PALETTE.TextMain else PALETTE.TextSub
 	end
+
 	botsToggleBtn.Text = if draftFillBots then I18n.T("BOTS_ON") else I18n.T("BOTS_OFF")
-	botsToggleBtn.BackgroundColor3 = if draftFillBots then Color3.fromRGB(45, 145, 75) else Color3.fromRGB(95, 48, 48)
+	botsToggleBtn.BackgroundColor3 = if draftFillBots then PALETTE.Green else PALETTE.Red
 	for dId, btn in pairs(diffBtns) do
-		btn.BackgroundColor3 = if dId == draftDifficulty then Color3.fromRGB(205, 145, 35) else Color3.fromRGB(36, 42, 58)
-		btn.TextTransparency = if draftFillBots then 0 else 0.45
+		local selected = (dId == draftDifficulty)
+		btn.BackgroundColor3 = if selected then PALETTE.Amber else PALETTE.Control
+		btn.TextColor3 = if selected then PALETTE.TextMain else PALETTE.TextSub
+		btn.TextTransparency = if draftFillBots then 0 else 0.55
+		btn.BackgroundTransparency = if draftFillBots then 0 else 0.45
 	end
 end
 
@@ -625,7 +834,9 @@ createRoomBtn.MouseButton1Click:Connect(function()
 	})
 end)
 
--- Vista 2: Sala de Espera (cuando el jugador está dentro de una sala)
+-- ==========================================
+-- VISTA 2: SALA DE ESPERA (Chips etiquetados claros)
+-- ==========================================
 local waitingView = Instance.new("Frame")
 waitingView.Size = UDim2.fromScale(1, 1)
 waitingView.BackgroundTransparency = 1
@@ -633,102 +844,67 @@ waitingView.Visible = false
 waitingView.Parent = rightPanel
 
 local waitTitle = Instance.new("TextLabel")
-waitTitle.Size = UDim2.new(1, -20, 0, 28)
-waitTitle.Position = UDim2.new(0, 10, 0, 8)
+waitTitle.Size = UDim2.new(1, -24, 0, 26)
+waitTitle.Position = UDim2.new(0, 12, 0, 10)
 waitTitle.BackgroundTransparency = 1
 waitTitle.Font = Enum.Font.GothamBlack
-waitTitle.TextColor3 = Color3.fromRGB(255, 210, 75)
+waitTitle.TextColor3 = PALETTE.Gold
 waitTitle.TextXAlignment = Enum.TextXAlignment.Left
 waitTitle.TextScaled = true
 waitTitle.Text = I18n.T("WAITING_ROOM")
 waitTitle.Parent = waitingView
+styleTextBounds(waitTitle, 13, 20)
 
-local waitInfo = Instance.new("TextLabel")
-waitInfo.Size = UDim2.new(1, -20, 0, 22)
-waitInfo.Position = UDim2.new(0, 10, 0, 36)
-waitInfo.BackgroundTransparency = 1
-waitInfo.Font = Enum.Font.GothamBold
-waitInfo.TextColor3 = Color3.fromRGB(180, 210, 255)
-waitInfo.TextXAlignment = Enum.TextXAlignment.Left
-waitInfo.TextScaled = true
-waitInfo.Text = ""
-waitInfo.Parent = waitingView
+local hostHintLbl = Instance.new("TextLabel")
+hostHintLbl.Size = UDim2.new(1, -24, 0, 16)
+hostHintLbl.Position = UDim2.new(0, 12, 0, 36)
+hostHintLbl.BackgroundTransparency = 1
+hostHintLbl.Font = Enum.Font.Gotham
+hostHintLbl.TextColor3 = PALETTE.TextSub
+hostHintLbl.TextXAlignment = Enum.TextXAlignment.Left
+hostHintLbl.TextSize = 11
+hostHintLbl.Text = I18n.T("HOST_HINT")
+hostHintLbl.Parent = waitingView
 
--- Controles rápidos para el Host dentro de la sala
-local hostControls = Instance.new("Frame")
-hostControls.Size = UDim2.new(1, -20, 0, 34)
-hostControls.Position = UDim2.new(0, 10, 0, 62)
-hostControls.BackgroundTransparency = 1
-hostControls.Parent = waitingView
+-- Cuadrícula ordenada de 2 filas con chips etiquetados
+local configGrid = Instance.new("Frame")
+configGrid.Size = UDim2.new(1, -24, 0, 72)
+configGrid.Position = UDim2.new(0, 12, 0, 56)
+configGrid.BackgroundTransparency = 1
+configGrid.Parent = waitingView
 
-local hostModeBtn = Instance.new("TextButton")
-hostModeBtn.Size = UDim2.new(0.24, 0, 1, 0)
-hostModeBtn.BackgroundColor3 = Color3.fromRGB(40, 50, 70)
-hostModeBtn.Font = Enum.Font.GothamBold
-hostModeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-hostModeBtn.TextScaled = true
-hostModeBtn.Text = "Modo"
-hostModeBtn.Parent = hostControls
-makeCorner(hostModeBtn, 6)
+local function makeChip(pos: UDim2, size: UDim2, color: Color3): TextButton
+	local b = Instance.new("TextButton")
+	b.Position = pos
+	b.Size = size
+	b.BackgroundColor3 = color
+	b.Font = Enum.Font.GothamBold
+	b.TextColor3 = PALETTE.TextMain
+	b.Parent = configGrid
+	makeCorner(b, 6)
+	makeStroke(b, PALETTE.Border, 1, 0.55)
+	styleButton(b, 12)
+	return b
+end
 
-local hostArenaBtn = Instance.new("TextButton")
-hostArenaBtn.Size = UDim2.new(0.24, 0, 1, 0)
-hostArenaBtn.Position = UDim2.new(0.255, 0, 0, 0)
-hostArenaBtn.BackgroundColor3 = Color3.fromRGB(40, 50, 70)
-hostArenaBtn.Font = Enum.Font.GothamBold
-hostArenaBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-hostArenaBtn.TextScaled = true
-hostArenaBtn.Text = "Arena"
-hostArenaBtn.Parent = hostControls
-makeCorner(hostArenaBtn, 6)
-
-local hostCapBtn = Instance.new("TextButton")
-hostCapBtn.Size = UDim2.new(0.14, 0, 1, 0)
-hostCapBtn.Position = UDim2.new(0.51, 0, 0, 0)
-hostCapBtn.BackgroundColor3 = Color3.fromRGB(45, 95, 165)
-hostCapBtn.Font = Enum.Font.GothamBold
-hostCapBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-hostCapBtn.TextScaled = true
-hostCapBtn.Text = "6"
-hostCapBtn.Parent = hostControls
-makeCorner(hostCapBtn, 6)
-
-local hostBotsBtn = Instance.new("TextButton")
-hostBotsBtn.Size = UDim2.new(0.17, 0, 1, 0)
-hostBotsBtn.Position = UDim2.new(0.665, 0, 0, 0)
-hostBotsBtn.BackgroundColor3 = Color3.fromRGB(45, 145, 75)
-hostBotsBtn.Font = Enum.Font.GothamBold
-hostBotsBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-hostBotsBtn.TextScaled = true
-hostBotsBtn.Text = "Bots"
-hostBotsBtn.Parent = hostControls
-makeCorner(hostBotsBtn, 6)
-
-local hostDiffBtn = Instance.new("TextButton")
-hostDiffBtn.Size = UDim2.new(0.15, 0, 1, 0)
-hostDiffBtn.Position = UDim2.new(0.85, 0, 0, 0)
-hostDiffBtn.BackgroundColor3 = Color3.fromRGB(205, 145, 35)
-hostDiffBtn.Font = Enum.Font.GothamBold
-hostDiffBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-hostDiffBtn.TextScaled = true
-hostDiffBtn.Text = "Medio"
-hostDiffBtn.Parent = hostControls
-makeCorner(hostDiffBtn, 6)
+local hostModeBtn = makeChip(UDim2.new(0, 0, 0, 0), UDim2.new(0.49, 0, 0, 32), PALETTE.Control)
+local hostArenaBtn = makeChip(UDim2.new(0.51, 0, 0, 0), UDim2.new(0.49, 0, 0, 32), PALETTE.Control)
+local hostCapBtn = makeChip(UDim2.new(0, 0, 0, 38), UDim2.new(0.28, 0, 0, 32), Color3.fromRGB(36, 78, 138))
+local hostBotsBtn = makeChip(UDim2.new(0.30, 0, 0, 38), UDim2.new(0.32, 0, 0, 32), PALETTE.Green)
+local hostDiffBtn = makeChip(UDim2.new(0.64, 0, 0, 38), UDim2.new(0.36, 0, 0, 32), Color3.fromRGB(165, 118, 28))
 
 hostModeBtn.MouseButton1Click:Connect(function()
 	local room = getMyRoom()
 	if not room or room.HostUserId ~= player.UserId then return end
 	local idx = table.find(MODE_ORDER, room.Mode) or 1
-	local nextMode = MODE_ORDER[(idx % #MODE_ORDER) + 1]
-	lobbyActionRemote:FireServer("UpdateRoom", { Mode = nextMode })
+	lobbyActionRemote:FireServer("UpdateRoom", { Mode = MODE_ORDER[(idx % #MODE_ORDER) + 1] })
 end)
 
 hostArenaBtn.MouseButton1Click:Connect(function()
 	local room = getMyRoom()
 	if not room or room.HostUserId ~= player.UserId then return end
 	local idx = table.find(ARENA_IDS, room.ArenaId) or 1
-	local nextArena = ARENA_IDS[(idx % #ARENA_IDS) + 1]
-	lobbyActionRemote:FireServer("UpdateRoom", { ArenaId = nextArena })
+	lobbyActionRemote:FireServer("UpdateRoom", { ArenaId = ARENA_IDS[(idx % #ARENA_IDS) + 1] })
 end)
 
 hostCapBtn.MouseButton1Click:Connect(function()
@@ -751,36 +927,28 @@ hostDiffBtn.MouseButton1Click:Connect(function()
 	local room = getMyRoom()
 	if not room or room.HostUserId ~= player.UserId then return end
 	local idx = table.find(DIFF_ORDER, room.BotDifficulty) or 2
-	local nextDiff = DIFF_ORDER[(idx % #DIFF_ORDER) + 1]
-	lobbyActionRemote:FireServer("UpdateRoom", { BotDifficulty = nextDiff })
+	lobbyActionRemote:FireServer("UpdateRoom", { BotDifficulty = DIFF_ORDER[(idx % #DIFF_ORDER) + 1] })
 end)
 
 local membersScroll = Instance.new("ScrollingFrame")
-membersScroll.Size = UDim2.new(1, -20, 1, -196)
-membersScroll.Position = UDim2.new(0, 10, 0, 104)
-membersScroll.BackgroundColor3 = Color3.fromRGB(14, 17, 25)
+membersScroll.Size = UDim2.new(1, -24, 1, -234)
+membersScroll.Position = UDim2.new(0, 12, 0, 136)
+membersScroll.BackgroundColor3 = PALETTE.Inset
 membersScroll.BorderSizePixel = 0
 membersScroll.ScrollBarThickness = 5
 membersScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
 membersScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
 membersScroll.Parent = waitingView
 makeCorner(membersScroll, 8)
+addPadding(membersScroll, 8, 8)
 
 local membersLayout = Instance.new("UIListLayout")
-membersLayout.Padding = UDim.new(0, 5)
+membersLayout.Padding = UDim.new(0, 6)
 membersLayout.Parent = membersScroll
 
-local membersPad = Instance.new("UIPadding")
-membersPad.PaddingTop = UDim.new(0, 6)
-membersPad.PaddingLeft = UDim.new(0, 6)
-membersPad.PaddingRight = UDim.new(0, 6)
-membersPad.PaddingBottom = UDim.new(0, 6)
-membersPad.Parent = membersScroll
-
--- Selector de equipo (solo visible en TeamDeathmatch)
 local teamRow = Instance.new("Frame")
-teamRow.Size = UDim2.new(1, -20, 0, 32)
-teamRow.Position = UDim2.new(0, 10, 1, -86)
+teamRow.Size = UDim2.new(1, -24, 0, 34)
+teamRow.Position = UDim2.new(0, 12, 1, -92)
 teamRow.BackgroundTransparency = 1
 teamRow.Visible = false
 teamRow.Parent = waitingView
@@ -789,22 +957,24 @@ local joinVigBtn = Instance.new("TextButton")
 joinVigBtn.Size = UDim2.new(0.49, 0, 1, 0)
 joinVigBtn.BackgroundColor3 = Config.TEAMS.Vigilantes.Color
 joinVigBtn.Font = Enum.Font.GothamBlack
-joinVigBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-joinVigBtn.TextSize = 13
+joinVigBtn.TextColor3 = PALETTE.TextMain
 joinVigBtn.Text = string.upper(I18n.T("TEAM_Vigilantes"))
 joinVigBtn.Parent = teamRow
 makeCorner(joinVigBtn, 6)
+local vigStroke = makeStroke(joinVigBtn, Color3.fromRGB(255, 255, 255), 2, 1)
+styleButton(joinVigBtn, 12)
 
 local joinCoyBtn = Instance.new("TextButton")
 joinCoyBtn.Size = UDim2.new(0.49, 0, 1, 0)
 joinCoyBtn.Position = UDim2.new(0.51, 0, 0, 0)
 joinCoyBtn.BackgroundColor3 = Config.TEAMS.Coyotes.Color
 joinCoyBtn.Font = Enum.Font.GothamBlack
-joinCoyBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-joinCoyBtn.TextSize = 13
+joinCoyBtn.TextColor3 = PALETTE.TextMain
 joinCoyBtn.Text = string.upper(I18n.T("TEAM_Coyotes"))
 joinCoyBtn.Parent = teamRow
 makeCorner(joinCoyBtn, 6)
+local coyStroke = makeStroke(joinCoyBtn, Color3.fromRGB(255, 255, 255), 2, 1)
+styleButton(joinCoyBtn, 12)
 
 joinVigBtn.MouseButton1Click:Connect(function()
 	lobbyActionRemote:FireServer("SetTeam", { Team = "Vigilantes" })
@@ -814,28 +984,28 @@ joinCoyBtn.MouseButton1Click:Connect(function()
 	lobbyActionRemote:FireServer("SetTeam", { Team = "Coyotes" })
 end)
 
--- Footer: Salir / Listo / Iniciar Partida
 local leaveBtn = Instance.new("TextButton")
-leaveBtn.Size = UDim2.new(0.30, 0, 0, 38)
-leaveBtn.Position = UDim2.new(0, 10, 1, -46)
-leaveBtn.BackgroundColor3 = Color3.fromRGB(130, 48, 48)
+leaveBtn.Size = UDim2.new(0.28, 0, 0, 42)
+leaveBtn.Position = UDim2.new(0, 12, 1, -52)
+leaveBtn.BackgroundColor3 = PALETTE.Red
 leaveBtn.Font = Enum.Font.GothamBlack
-leaveBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-leaveBtn.TextSize = 14
+leaveBtn.TextColor3 = PALETTE.TextMain
 leaveBtn.Text = I18n.T("LEAVE_ROOM")
 leaveBtn.Parent = waitingView
 makeCorner(leaveBtn, 8)
+styleButton(leaveBtn, 14)
 
 local primaryActionBtn = Instance.new("TextButton")
-primaryActionBtn.Size = UDim2.new(0.66, -10, 0, 38)
-primaryActionBtn.Position = UDim2.new(0.34, 0, 1, -46)
-primaryActionBtn.BackgroundColor3 = Color3.fromRGB(50, 180, 85)
+primaryActionBtn.Size = UDim2.new(0.68, -12, 0, 42)
+primaryActionBtn.Position = UDim2.new(0.32, 0, 1, -52)
+primaryActionBtn.BackgroundColor3 = PALETTE.Green
 primaryActionBtn.Font = Enum.Font.GothamBlack
-primaryActionBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-primaryActionBtn.TextSize = 15
+primaryActionBtn.TextColor3 = PALETTE.TextMain
 primaryActionBtn.Text = I18n.T("START_MATCH")
 primaryActionBtn.Parent = waitingView
 makeCorner(primaryActionBtn, 8)
+makeStroke(primaryActionBtn, Color3.fromRGB(255, 255, 255), 1.2, 0.7)
+styleButton(primaryActionBtn, 15)
 
 leaveBtn.MouseButton1Click:Connect(function()
 	lobbyActionRemote:FireServer("LeaveRoom")
@@ -843,9 +1013,7 @@ end)
 
 primaryActionBtn.MouseButton1Click:Connect(function()
 	local room = getMyRoom()
-	if not room then
-		return
-	end
+	if not room then return end
 	if room.HostUserId == player.UserId then
 		lobbyActionRemote:FireServer("StartMatch")
 	else
@@ -867,7 +1035,7 @@ countdownLabel.Size = UDim2.new(0.8, 0, 0, 110)
 countdownLabel.Position = UDim2.fromScale(0.1, 0.42)
 countdownLabel.BackgroundTransparency = 1
 countdownLabel.Font = Enum.Font.GothamBlack
-countdownLabel.TextColor3 = Color3.fromRGB(255, 215, 70)
+countdownLabel.TextColor3 = PALETTE.Gold
 countdownLabel.TextScaled = true
 countdownLabel.Text = "3"
 countdownLabel.ZIndex = 21
@@ -876,9 +1044,9 @@ countdownLabel.Parent = countdownOverlay
 -- Banner de notificaciones (toast)
 local toastLabel = Instance.new("TextLabel")
 toastLabel.Size = UDim2.new(0, 440, 0, 38)
-toastLabel.Position = UDim2.new(0.5, -220, 0.08, 0)
+toastLabel.Position = UDim2.new(0.5, -220, 0.06, 0)
 toastLabel.BackgroundColor3 = Color3.fromRGB(165, 55, 35)
-toastLabel.BackgroundTransparency = 0.1
+toastLabel.BackgroundTransparency = 0.08
 toastLabel.Font = Enum.Font.GothamBold
 toastLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
 toastLabel.TextScaled = true
@@ -886,12 +1054,14 @@ toastLabel.Visible = false
 toastLabel.ZIndex = 30
 toastLabel.Parent = lobbyGui
 makeCorner(toastLabel, 8)
+addPadding(toastLabel, 10, 4)
+styleTextBounds(toastLabel, 11, 14)
 
 matchNotificationRemote.OnClientEvent:Connect(function(msg: string)
-	toastLabel.Text = "  " .. tostring(msg) .. "  "
+	toastLabel.Text = tostring(msg)
 	toastLabel.Visible = true
 	task.delay(3.5, function()
-		if toastLabel.Text == "  " .. tostring(msg) .. "  " then
+		if toastLabel.Text == tostring(msg) then
 			toastLabel.Visible = false
 		end
 	end)
@@ -910,43 +1080,44 @@ local specBar = Instance.new("Frame")
 specBar.Size = UDim2.new(0, 380, 0, 46)
 specBar.AnchorPoint = Vector2.new(0.5, 1)
 specBar.Position = UDim2.new(0.5, 0, 1, -24)
-specBar.BackgroundColor3 = Color3.fromRGB(16, 20, 28)
-specBar.BackgroundTransparency = 0.12
+specBar.BackgroundColor3 = PALETTE.Panel
+specBar.BackgroundTransparency = 0.1
 specBar.Parent = spectatorGui
 makeCorner(specBar, 10)
-makeStroke(specBar, Color3.fromRGB(245, 130, 35), 1.5, 0.3)
+makeStroke(specBar, PALETTE.Accent, 1.5, 0.3)
 
 local specPrevBtn = Instance.new("TextButton")
-specPrevBtn.Size = UDim2.new(0, 74, 1, -10)
+specPrevBtn.Size = UDim2.new(0, 76, 1, -10)
 specPrevBtn.Position = UDim2.new(0, 5, 0, 5)
-specPrevBtn.BackgroundColor3 = Color3.fromRGB(36, 44, 62)
+specPrevBtn.BackgroundColor3 = PALETTE.Control
 specPrevBtn.Font = Enum.Font.GothamBlack
-specPrevBtn.TextColor3 = Color3.fromRGB(255, 215, 90)
-specPrevBtn.TextSize = 12
+specPrevBtn.TextColor3 = PALETTE.Gold
 specPrevBtn.Text = I18n.T("PREV")
 specPrevBtn.Parent = specBar
 makeCorner(specPrevBtn, 6)
+styleButton(specPrevBtn, 12)
 
 local specLabel = Instance.new("TextLabel")
-specLabel.Size = UDim2.new(1, -166, 1, 0)
-specLabel.Position = UDim2.new(0, 83, 0, 0)
+specLabel.Size = UDim2.new(1, -172, 1, 0)
+specLabel.Position = UDim2.new(0, 86, 0, 0)
 specLabel.BackgroundTransparency = 1
 specLabel.Font = Enum.Font.GothamBlack
-specLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+specLabel.TextColor3 = PALETTE.TextMain
 specLabel.TextScaled = true
 specLabel.Text = I18n.T("SPECTATING")
 specLabel.Parent = specBar
+styleTextBounds(specLabel, 11, 15)
 
 local specNextBtn = Instance.new("TextButton")
-specNextBtn.Size = UDim2.new(0, 74, 1, -10)
-specNextBtn.Position = UDim2.new(1, -79, 0, 5)
-specNextBtn.BackgroundColor3 = Color3.fromRGB(36, 44, 62)
+specNextBtn.Size = UDim2.new(0, 76, 1, -10)
+specNextBtn.Position = UDim2.new(1, -81, 0, 5)
+specNextBtn.BackgroundColor3 = PALETTE.Control
 specNextBtn.Font = Enum.Font.GothamBlack
-specNextBtn.TextColor3 = Color3.fromRGB(255, 215, 90)
-specNextBtn.TextSize = 12
+specNextBtn.TextColor3 = PALETTE.Gold
 specNextBtn.Text = I18n.T("NEXT")
 specNextBtn.Parent = specBar
 makeCorner(specNextBtn, 6)
+styleButton(specNextBtn, 12)
 
 local spectateIndex = 1
 local wasSpectating = false
@@ -1001,6 +1172,8 @@ local function renderRooms()
 		currentRooms = {}
 	end
 
+	tabRoomsBtn.Text = string.format("%s (%d)", I18n.T("ACTIVE_ROOMS"), #currentRooms)
+
 	local myRoom, myMember = getMyRoom()
 	if myRoom and myMember then
 		browserView.Visible = false
@@ -1008,21 +1181,37 @@ local function renderRooms()
 
 		local isHost = myRoom.HostUserId == player.UserId
 		local modeLabel = getModeLabel(myRoom.Mode)
-		local botsDesc = if myRoom.FillBots then (I18n.T("BOTS_ON") .. " (" .. getDiffLabel(myRoom.BotDifficulty) .. ")") else I18n.T("BOTS_OFF")
-		waitTitle.Text = string.format("%s — %s", string.upper(I18n.T("WAITING_ROOM")), myRoom.HostName)
-		waitInfo.Text = string.format("%s  |  %s  |  %d/%d  |  %s", modeLabel, getArenaDisplayName(myRoom.ArenaId), #myRoom.Members, myRoom.MaxPlayers, botsDesc)
+		local arrow = if isHost then " ↻" else ""
 
-		hostControls.Visible = isHost
-		if isHost then
-			hostModeBtn.Text = modeLabel
-			hostArenaBtn.Text = getArenaDisplayName(myRoom.ArenaId)
-			hostCapBtn.Text = string.format("%d J", myRoom.MaxPlayers)
-			hostBotsBtn.Text = if myRoom.FillBots then I18n.T("BOTS_ON") else I18n.T("BOTS_OFF")
-			hostBotsBtn.BackgroundColor3 = if myRoom.FillBots then Color3.fromRGB(45, 145, 75) else Color3.fromRGB(95, 48, 48)
-			hostDiffBtn.Text = getDiffLabel(myRoom.BotDifficulty)
+		waitTitle.Text = string.format(I18n.T("ROOM_OF"), myRoom.HostName)
+		hostHintLbl.Visible = isHost
+		membersScroll.Position = UDim2.new(0, 12, 0, if isHost then 136 else 120)
+		membersScroll.Size = UDim2.new(1, -24, 1, if isHost then -234 else -218)
+
+		hostModeBtn.Text = string.format("MODO: %s%s", modeLabel, arrow)
+		hostArenaBtn.Text = string.format("MAPA: %s%s", getArenaDisplayName(myRoom.ArenaId), arrow)
+		hostCapBtn.Text = string.format("CUPO: %d%s", myRoom.MaxPlayers, arrow)
+		hostBotsBtn.Text = (if myRoom.FillBots then I18n.T("BOTS_ON") else I18n.T("BOTS_OFF")) .. arrow
+		hostBotsBtn.BackgroundColor3 = if myRoom.FillBots then PALETTE.Green else PALETTE.Red
+		hostDiffBtn.Text = string.format("IA: %s%s", getDiffLabel(myRoom.BotDifficulty), arrow)
+		hostDiffBtn.BackgroundTransparency = if myRoom.FillBots then 0 else 0.5
+		hostDiffBtn.TextTransparency = if myRoom.FillBots then 0 else 0.45
+
+		hostModeBtn.Active = isHost
+		hostArenaBtn.Active = isHost
+		hostCapBtn.Active = isHost
+		hostBotsBtn.Active = isHost
+		hostDiffBtn.Active = isHost
+
+		local isTdm = (myRoom.Mode == "TeamDeathmatch")
+		teamRow.Visible = isTdm
+		if isTdm then
+			local vigC, coyC = countRoomTeams(myRoom)
+			joinVigBtn.Text = string.format(I18n.T("JOIN_TEAM"), string.upper(I18n.T("TEAM_Vigilantes")), vigC)
+			joinCoyBtn.Text = string.format(I18n.T("JOIN_TEAM"), string.upper(I18n.T("TEAM_Coyotes")), coyC)
+			vigStroke.Transparency = if myMember.Team ~= "Coyotes" then 0.05 else 1
+			coyStroke.Transparency = if myMember.Team == "Coyotes" then 0.05 else 1
 		end
-
-		teamRow.Visible = (myRoom.Mode == "TeamDeathmatch")
 
 		for _, child in ipairs(membersScroll:GetChildren()) do
 			if child:IsA("Frame") or child:IsA("TextLabel") then
@@ -1032,141 +1221,173 @@ local function renderRooms()
 
 		for _, m in ipairs(myRoom.Members) do
 			local row = Instance.new("Frame")
-			row.Size = UDim2.new(1, 0, 0, 32)
-			row.BackgroundColor3 = Color3.fromRGB(28, 34, 48)
+			row.Size = UDim2.new(1, 0, 0, 34)
+			row.BackgroundColor3 = PALETTE.Card
 			row.Parent = membersScroll
 			makeCorner(row, 6)
 
-			local badgeColor = Color3.fromRGB(95, 110, 140)
-			if myRoom.Mode == "TeamDeathmatch" and Config.TEAMS[m.Team] then
+			local badgeColor = PALETTE.Border
+			if isTdm and Config.TEAMS[m.Team] then
 				badgeColor = Config.TEAMS[m.Team].Color
 			end
 			local bar = Instance.new("Frame")
-			bar.Size = UDim2.new(0, 6, 1, -8)
-			bar.Position = UDim2.new(0, 4, 0, 4)
+			bar.Size = UDim2.new(0, 6, 1, -10)
+			bar.Position = UDim2.new(0, 5, 0, 5)
 			bar.BackgroundColor3 = badgeColor
 			bar.BorderSizePixel = 0
 			bar.Parent = row
 			makeCorner(bar, 3)
 
 			local nameLbl = Instance.new("TextLabel")
-			nameLbl.Size = UDim2.new(0.55, -16, 1, 0)
-			nameLbl.Position = UDim2.new(0, 16, 0, 0)
+			nameLbl.Size = UDim2.new(0.50, -16, 1, 0)
+			nameLbl.Position = UDim2.new(0, 18, 0, 0)
 			nameLbl.BackgroundTransparency = 1
 			nameLbl.Font = Enum.Font.GothamBold
-			nameLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+			nameLbl.TextColor3 = PALETTE.TextMain
 			nameLbl.TextXAlignment = Enum.TextXAlignment.Left
 			nameLbl.TextScaled = true
 			local tag = if m.UserId == myRoom.HostUserId then " [" .. I18n.T("HOST_TAG") .. "]" else ""
 			nameLbl.Text = m.Name .. tag
 			nameLbl.Parent = row
+			styleTextBounds(nameLbl, 10, 13)
 
 			local vehLbl = Instance.new("TextLabel")
-			vehLbl.Size = UDim2.new(0.25, 0, 1, 0)
-			vehLbl.Position = UDim2.new(0.55, 0, 0, 0)
+			vehLbl.Size = UDim2.new(0.28, 0, 1, 0)
+			vehLbl.Position = UDim2.new(0.51, 0, 0, 0)
 			vehLbl.BackgroundTransparency = 1
 			vehLbl.Font = Enum.Font.Gotham
-			vehLbl.TextColor3 = Color3.fromRGB(190, 205, 230)
+			vehLbl.TextColor3 = PALETTE.TextSub
 			vehLbl.TextScaled = true
 			local vc = Config.VEHICLE_TYPES[m.VehicleId]
 			vehLbl.Text = if vc then vc.DisplayName else m.VehicleId
 			vehLbl.Parent = row
+			styleTextBounds(vehLbl, 10, 12)
 
 			local rdyLbl = Instance.new("TextLabel")
-			rdyLbl.Size = UDim2.new(0.18, -6, 1, -8)
-			rdyLbl.Position = UDim2.new(0.81, 0, 0, 4)
-			rdyLbl.BackgroundColor3 = if m.Ready then Color3.fromRGB(45, 150, 75) else Color3.fromRGB(85, 65, 45)
-			rdyLbl.Font = Enum.Font.GothamBold
-			rdyLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+			rdyLbl.Size = UDim2.new(0.18, -8, 1, -10)
+			rdyLbl.Position = UDim2.new(0.81, 0, 0, 5)
+			rdyLbl.BackgroundColor3 = if m.Ready then PALETTE.Green else Color3.fromRGB(92, 68, 42)
+			rdyLbl.Font = Enum.Font.GothamBlack
+			rdyLbl.TextColor3 = PALETTE.TextMain
 			rdyLbl.TextScaled = true
 			rdyLbl.Text = if m.Ready then I18n.T("READY") else "..."
 			rdyLbl.Parent = row
 			makeCorner(rdyLbl, 4)
+			styleTextBounds(rdyLbl, 9, 11)
 		end
 
 		if myRoom.FillBots then
 			local botSlots = math.max(0, myRoom.MaxPlayers - #myRoom.Members)
 			for i = 1, botSlots do
 				local row = Instance.new("Frame")
-				row.Size = UDim2.new(1, 0, 0, 26)
-				row.BackgroundColor3 = Color3.fromRGB(22, 26, 36)
-				row.BackgroundTransparency = 0.25
+				row.Size = UDim2.new(1, 0, 0, 28)
+				row.BackgroundColor3 = PALETTE.Card
+				row.BackgroundTransparency = 0.45
 				row.Parent = membersScroll
 				makeCorner(row, 6)
 
 				local lbl = Instance.new("TextLabel")
-				lbl.Size = UDim2.new(1, -14, 1, 0)
-				lbl.Position = UDim2.new(0, 10, 0, 0)
+				lbl.Size = UDim2.new(1, -16, 1, 0)
+				lbl.Position = UDim2.new(0, 12, 0, 0)
 				lbl.BackgroundTransparency = 1
 				lbl.Font = Enum.Font.Gotham
-				lbl.TextColor3 = Color3.fromRGB(145, 155, 175)
+				lbl.TextColor3 = PALETTE.TextDim
 				lbl.TextXAlignment = Enum.TextXAlignment.Left
 				lbl.TextSize = 12
-				lbl.Text = string.format("%s #%d (%s)", I18n.T("BOT_SLOT"), i, getDiffLabel(myRoom.BotDifficulty))
+				lbl.Text = string.format("%s #%d  •  %s", I18n.T("BOT_SLOT"), i, getDiffLabel(myRoom.BotDifficulty))
 				lbl.Parent = row
 			end
 		end
 
 		if isHost then
 			primaryActionBtn.Text = I18n.T("START_MATCH")
-			primaryActionBtn.BackgroundColor3 = Color3.fromRGB(50, 185, 85)
+			primaryActionBtn.BackgroundColor3 = PALETTE.Green
 		else
 			primaryActionBtn.Text = if myMember.Ready then I18n.T("NOT_READY") else I18n.T("READY")
-			primaryActionBtn.BackgroundColor3 = if myMember.Ready then Color3.fromRGB(190, 120, 35) else Color3.fromRGB(55, 145, 240)
+			primaryActionBtn.BackgroundColor3 = if myMember.Ready then PALETTE.Amber else PALETTE.Blue
 		end
 	else
 		browserView.Visible = true
 		waitingView.Visible = false
+		updateTabsUI()
 
-		for _, child in ipairs(roomsScroll:GetChildren()) do
-			if child:IsA("Frame") or child:IsA("TextLabel") then
+		for _, child in ipairs(roomsTabFrame:GetChildren()) do
+			if child:IsA("Frame") or child:IsA("TextLabel") or child:IsA("TextButton") then
 				child:Destroy()
 			end
 		end
 
 		if #currentRooms == 0 then
 			local empty = Instance.new("TextLabel")
-			empty.Size = UDim2.new(1, 0, 0, 42)
+			empty.Size = UDim2.new(1, 0, 0, 72)
 			empty.BackgroundTransparency = 1
-			empty.Font = Enum.Font.Gotham
-			empty.TextColor3 = Color3.fromRGB(150, 165, 190)
-			empty.TextSize = 13
+			empty.Font = Enum.Font.GothamBold
+			empty.TextColor3 = PALETTE.TextSub
+			empty.TextSize = 14
+			empty.TextWrapped = true
 			empty.Text = I18n.T("NO_ROOMS")
-			empty.Parent = roomsScroll
+			empty.Parent = roomsTabFrame
+
+			local goCreate = Instance.new("TextButton")
+			goCreate.Size = UDim2.new(0, 210, 0, 38)
+			goCreate.BackgroundColor3 = PALETTE.Accent
+			goCreate.Font = Enum.Font.GothamBlack
+			goCreate.TextColor3 = PALETTE.TextMain
+			goCreate.Text = I18n.T("CREATE_MATCH")
+			goCreate.Parent = roomsTabFrame
+			makeCorner(goCreate, 8)
+			styleButton(goCreate, 13)
+			goCreate.MouseButton1Click:Connect(function()
+				activeTab = "Create"
+				updateTabsUI()
+			end)
 		else
 			for _, r in ipairs(currentRooms) do
-				local row = Instance.new("Frame")
-				row.Size = UDim2.new(1, 0, 0, 46)
-				row.BackgroundColor3 = Color3.fromRGB(28, 34, 48)
-				row.Parent = roomsScroll
-				makeCorner(row, 6)
+				local card = Instance.new("Frame")
+				card.Size = UDim2.new(1, 0, 0, 62)
+				card.BackgroundColor3 = PALETTE.Card
+				card.Parent = roomsTabFrame
+				makeCorner(card, 8)
+				makeStroke(card, PALETTE.Border, 1, 0.55)
 
-				local info = Instance.new("TextLabel")
-				info.Size = UDim2.new(0.72, -10, 1, -6)
-				info.Position = UDim2.new(0, 10, 0, 3)
-				info.BackgroundTransparency = 1
-				info.Font = Enum.Font.GothamBold
-				info.TextColor3 = Color3.fromRGB(240, 245, 255)
-				info.TextXAlignment = Enum.TextXAlignment.Left
-				info.TextScaled = true
-				local botTxt = if r.FillBots then ("Bots " .. getDiffLabel(r.BotDifficulty)) else "Sin Bots"
-				info.Text = string.format("%s | %s | %s | %d/%d | %s", r.HostName, getModeLabel(r.Mode), getArenaDisplayName(r.ArenaId), #r.Members, r.MaxPlayers, botTxt)
-				info.Parent = row
+				local line1 = Instance.new("TextLabel")
+				line1.Size = UDim2.new(0.73, -12, 0, 24)
+				line1.Position = UDim2.new(0, 12, 0, 8)
+				line1.BackgroundTransparency = 1
+				line1.Font = Enum.Font.GothamBlack
+				line1.TextColor3 = PALETTE.TextMain
+				line1.TextXAlignment = Enum.TextXAlignment.Left
+				line1.TextScaled = true
+				line1.Text = string.format("%s  •  %s", string.format(I18n.T("ROOM_OF"), r.HostName), getModeLabel(r.Mode))
+				line1.Parent = card
+				styleTextBounds(line1, 11, 14)
 
+				local botTxt = if r.FillBots then ("Bots (" .. getDiffLabel(r.BotDifficulty) .. ")") else I18n.T("NO_BOTS_SHORT")
+				local line2 = Instance.new("TextLabel")
+				line2.Size = UDim2.new(0.73, -12, 0, 20)
+				line2.Position = UDim2.new(0, 12, 0, 34)
+				line2.BackgroundTransparency = 1
+				line2.Font = Enum.Font.Gotham
+				line2.TextColor3 = PALETTE.TextSub
+				line2.TextXAlignment = Enum.TextXAlignment.Left
+				line2.TextScaled = true
+				line2.Text = string.format("%s  •  %d/%d %s  •  %s", getArenaDisplayName(r.ArenaId), #r.Members, r.MaxPlayers, I18n.T("MAX_PLAYERS"), botTxt)
+				line2.Parent = card
+				styleTextBounds(line2, 10, 12)
+
+				local canJoin = (r.State == "Waiting" and #r.Members < r.MaxPlayers)
 				local joinBtn = Instance.new("TextButton")
-				joinBtn.Size = UDim2.new(0.24, -8, 1, -12)
-				joinBtn.Position = UDim2.new(0.76, 0, 0, 6)
-				joinBtn.BackgroundColor3 = if r.State == "Waiting" and #r.Members < r.MaxPlayers
-					then Color3.fromRGB(50, 155, 245)
-					else Color3.fromRGB(70, 75, 88)
+				joinBtn.Size = UDim2.new(0.24, -10, 0, 38)
+				joinBtn.Position = UDim2.new(0.76, 0, 0.5, -19)
+				joinBtn.BackgroundColor3 = if canJoin then PALETTE.Blue else PALETTE.Control
 				joinBtn.Font = Enum.Font.GothamBlack
-				joinBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-				joinBtn.TextScaled = true
-				joinBtn.Text = if r.State == "InMatch" then "EN CURSO" else I18n.T("JOIN_ROOM")
-				joinBtn.Parent = row
+				joinBtn.TextColor3 = if canJoin then PALETTE.TextMain else PALETTE.TextDim
+				joinBtn.Text = if r.State == "InMatch" then I18n.T("IN_PROGRESS") else I18n.T("JOIN_ROOM")
+				joinBtn.Parent = card
 				makeCorner(joinBtn, 6)
+				styleButton(joinBtn, 13)
 
-				if r.State == "Waiting" and #r.Members < r.MaxPlayers then
+				if canJoin then
 					joinBtn.MouseButton1Click:Connect(function()
 						lobbyActionRemote:FireServer("JoinRoom", { RoomId = r.Id })
 					end)
@@ -1175,6 +1396,39 @@ local function renderRooms()
 		end
 	end
 end
+
+local function refreshAllLanguage()
+	langBtn.Text = string.upper(I18n.Lang)
+	titleLbl.Text = I18n.T("LOBBY_TITLE")
+	subtitleLbl.Text = I18n.T("LOBBY_SUBTITLE")
+	tabCreateBtn.Text = I18n.T("CREATE_MATCH")
+	lblMode.Text = I18n.T("LBL_MODE")
+	lblArena.Text = I18n.T("LBL_ARENA")
+	lblCap.Text = I18n.T("LBL_PLAYERS")
+	lblBots.Text = I18n.T("LBL_BOTS")
+	createRoomBtn.Text = I18n.T("CREATE_ROOM")
+	hostHintLbl.Text = I18n.T("HOST_HINT")
+	leaveBtn.Text = I18n.T("LEAVE_ROOM")
+	specPrevBtn.Text = I18n.T("PREV")
+	specNextBtn.Text = I18n.T("NEXT")
+	for mId, btn in pairs(modeBtns) do
+		btn.Text = getModeLabel(mId)
+	end
+	for dId, btn in pairs(diffBtns) do
+		btn.Text = getDiffLabel(dId)
+	end
+	for _, entry in ipairs(statLabels) do
+		entry.Label.Text = I18n.T(entry.Key)
+	end
+	refreshVehiclePreview()
+	refreshDraftControls()
+	renderRooms()
+end
+
+langBtn.MouseButton1Click:Connect(function()
+	I18n.Toggle()
+	refreshAllLanguage()
+end)
 
 local function updatePhaseUI()
 	local phase = phaseVal.Value
@@ -1205,9 +1459,8 @@ end)
 activeRoomJsonVal:GetPropertyChangedSignal("Value"):Connect(renderRooms)
 
 -- Inicialización
-refreshVehiclePreview()
-refreshDraftControls()
-renderRooms()
+refreshAllLanguage()
+updateTabsUI()
 updatePhaseUI()
 
 -- Rotación del podio 3D + Cámara del Modo Espectador
@@ -1224,9 +1477,9 @@ RunService.RenderStepped:Connect(function(dt: number)
 	local character = player.Character
 	local hum = character and character:FindFirstChildOfClass("Humanoid")
 	local isSeated = hum ~= nil and hum.SeatPart ~= nil and hum.SeatPart:IsA("VehicleSeat")
-	local shouldSpectate = (phase == "EnPartida") and (isEliminated or not isSeated) and (not lobbyGui.Enabled)
+	local shouldSpectate = (phase == "EnPartida") and isEliminated and (not lobbyGui.Enabled)
 
-	if shouldSpectate and isEliminated then
+	if shouldSpectate then
 		local alive = getAliveCars()
 		if #alive > 0 then
 			spectatorGui.Enabled = true

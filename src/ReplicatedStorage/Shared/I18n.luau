@@ -77,6 +77,19 @@ local STRINGS: { [string]: { en: string, es: string } } = {
 	COUNTDOWN_BAR = { en = "MATCH STARTING IN %d...", es = "INICIANDO PARTIDA EN %d..." },
 	PREV = { en = "< PREV", es = "< ANT" },
 	NEXT = { en = "NEXT >", es = "SIG >" },
+	LOBBY_SUBTITLE = { en = "VEHICULAR COMBAT • 2-6 PLAYERS", es = "COMBATE VEHICULAR • SALAS DE 2 A 6 JUGADORES" },
+	LBL_MODE = { en = "1. GAME MODE", es = "1. MODO DE JUEGO" },
+	LBL_ARENA = { en = "2. COMBAT ARENA", es = "2. MAPA / ARENA" },
+	LBL_PLAYERS = { en = "3. MAX PLAYERS (2 - 6)", es = "3. CANTIDAD DE JUGADORES (2 - 6)" },
+	LBL_BOTS = { en = "4. BOTS & DIFFICULTY", es = "4. BOTS OPCIONALES Y DIFICULTAD" },
+	MODE_DESC_FFA = { en = "Respawn on • Most eliminations in 3 min wins.", es = "Con reaparición • Gana quien logre más bajas en 3 min." },
+	MODE_DESC_TeamDeathmatch = { en = "Vigilantes vs Coyotes • No friendly fire • Team score.", es = "Vigilantes vs Coyotes • Sin fuego amigo • Gana el equipo con más bajas." },
+	MODE_DESC_LastCarStanding = { en = "1 life per round • 3 min cap • Last survivor (or highest HP) wins.", es = "1 vida por ronda • Tope 3 min • Gana el último en pie (o mayor HP)." },
+	HOST_HINT = { en = "Click any setting chip below to change it:", es = "Haz clic en cualquier ajuste para cambiarlo:" },
+	ROOM_OF = { en = "%s's Room", es = "Sala de %s" },
+	JOIN_TEAM = { en = "JOIN %s (%d)", es = "UNIRSE A %s (%d)" },
+	IN_PROGRESS = { en = "IN MATCH", es = "EN CURSO" },
+	NO_BOTS_SHORT = { en = "No Bots", es = "Sin Bots" },
 }
 
 function I18n.T(key: string): string
