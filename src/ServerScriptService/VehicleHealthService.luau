@@ -1,8 +1,15 @@
 local CollectionService = game:GetService("CollectionService")
 local Debris = game:GetService("Debris")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
 local VehicleHealthService = {}
+
+local function isTeamMode(): boolean
+	local matchState = ReplicatedStorage:FindFirstChild("MatchState")
+	local modeVal = matchState and matchState:FindFirstChild("GameMode") :: StringValue?
+	return modeVal ~= nil and modeVal.Value == "TeamDeathmatch"
+end
 
 function VehicleHealthService.InitVehicle(vehicleModel: Model, maxHealth: number)
 	vehicleModel:SetAttribute("MaxHealth", maxHealth)
@@ -99,12 +106,24 @@ function VehicleHealthService.ApplyDamage(vehicleModel: Model, amount: number, i
 		return
 	end
 
+	if attackerPlayer and isTeamMode() then
+		local atkTeam = attackerPlayer:GetAttribute("Team")
+		local tgtTeam = vehicleModel:GetAttribute("Team")
+		if typeof(atkTeam) == "string" and atkTeam ~= "" and atkTeam == tgtTeam then
+			return
+		end
+	end
+
 	local currentHealth = (vehicleModel:GetAttribute("Health") :: number?) or 100
 	local newHealth = math.max(0, currentHealth - amount)
 	local actualDamage = math.round(currentHealth - newHealth)
 
 	if attackerPlayer then
 		vehicleModel:SetAttribute("LastAttacker", attackerPlayer.Name)
+		local atkTeam = attackerPlayer:GetAttribute("Team")
+		if typeof(atkTeam) == "string" and atkTeam ~= "" then
+			vehicleModel:SetAttribute("LastAttackerTeam", atkTeam)
+		end
 		local ownerName = vehicleModel:GetAttribute("OwnerName") :: string?
 		if actualDamage > 0 and ownerName ~= attackerPlayer.Name then
 			local ls = attackerPlayer:FindFirstChild("leaderstats")

@@ -92,10 +92,24 @@ local function detonateProjectile(position: Vector3, radius: number, maxDamage: 
 	local hitParts = workspace:GetPartBoundsInRadius(position, radius, overlapParams)
 	local damagedVehicles: { [Model]: boolean } = {}
 
+	local matchState = ReplicatedStorage:FindFirstChild("MatchState")
+	local modeVal = matchState and matchState:FindFirstChild("GameMode") :: StringValue?
+	local teamMode = modeVal ~= nil and modeVal.Value == "TeamDeathmatch"
+	local attackerTeam = if attackerVehicle then attackerVehicle:GetAttribute("Team") else nil
+
 	for _, part in ipairs(hitParts) do
 		local vehicle = getVehicleFromPart(part)
 		if vehicle and not damagedVehicles[vehicle] then
 			damagedVehicles[vehicle] = true
+
+			local targetTeam = vehicle:GetAttribute("Team")
+			if teamMode and typeof(attackerTeam) == "string" and attackerTeam ~= "" and attackerTeam == targetTeam then
+				continue
+			end
+
+			if typeof(attackerTeam) == "string" and attackerTeam ~= "" then
+				vehicle:SetAttribute("LastAttackerTeam", attackerTeam)
+			end
 
 			local targetRoot = vehicle.PrimaryPart or part
 			local distance = (targetRoot.Position - position).Magnitude

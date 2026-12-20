@@ -37,8 +37,17 @@ local function findLockOnTarget(myVehicle: Model): Model?
 	local bestScore = -1
 	local camLook = camera.CFrame.LookVector
 
+	local matchState = ReplicatedStorage:FindFirstChild("MatchState")
+	local modeVal = matchState and matchState:FindFirstChild("GameMode") :: StringValue?
+	local teamMode = modeVal ~= nil and modeVal.Value == "TeamDeathmatch"
+	local myTeam = myVehicle:GetAttribute("Team")
+
 	for _, vehicle in ipairs(CollectionService:GetTagged("CombatVehicle")) do
 		if vehicle:IsA("Model") and vehicle ~= myVehicle and vehicle.PrimaryPart and (vehicle:GetAttribute("Health") or 0) > 0 then
+			local targetTeam = vehicle:GetAttribute("Team")
+			if teamMode and typeof(myTeam) == "string" and myTeam ~= "" and myTeam == targetTeam then
+				continue
+			end
 			local toTarget = vehicle.PrimaryPart.Position - camera.CFrame.Position
 			local distance = toTarget.Magnitude
 			if distance <= LOCK_RANGE and distance > 1 then

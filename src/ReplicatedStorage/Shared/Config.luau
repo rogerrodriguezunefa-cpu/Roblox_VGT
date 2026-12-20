@@ -443,7 +443,84 @@ Config.MATCH = {
 	INTERMISSION = 8,     -- Segundos entre rondas
 }
 
--- Configuración de Bots simples (para probar solo mientras desarrollamos)
+-- Configuración del Lobby de Salas (2 a 6 jugadores)
+Config.LOBBY = {
+	MIN_PLAYERS = 2,
+	MAX_PLAYERS = 6,
+	COUNTDOWN_SECONDS = 3,
+}
+
+-- Modos de Juego disponibles
+Config.MODES = {
+	FFA = {
+		Id = "FFA",
+		AllowRespawn = true,
+		Duration = 180,
+		TeamBased = false,
+	},
+	TeamDeathmatch = {
+		Id = "TeamDeathmatch",
+		AllowRespawn = true,
+		Duration = 180,
+		TeamBased = true,
+	},
+	LastCarStanding = {
+		Id = "LastCarStanding",
+		AllowRespawn = false,
+		Duration = 180,
+		TeamBased = false,
+	},
+}
+
+-- Equipos para Team Deathmatch
+Config.TEAMS = {
+	Vigilantes = {
+		Id = "Vigilantes",
+		Name = "Vigilantes",
+		Color = Color3.fromRGB(65, 165, 255),
+	},
+	Coyotes = {
+		Id = "Coyotes",
+		Name = "Coyotes",
+		Color = Color3.fromRGB(245, 115, 45),
+	},
+}
+
+-- Niveles de dificultad de los Bots
+Config.BOT_DIFFICULTIES = {
+	Easy = {
+		Id = "Easy",
+		DetectionRange = 220,
+		AttackRange = 120,
+		FireCooldown = 2.6,
+		Throttle = 0.65,
+		WheelSpeed = 32,
+		MGDamage = 3,
+		PreferCrates = false,
+	},
+	Medium = {
+		Id = "Medium",
+		DetectionRange = 350,
+		AttackRange = 160,
+		FireCooldown = 1.6,
+		Throttle = 0.85,
+		WheelSpeed = 45,
+		MGDamage = 5,
+		PreferCrates = true,
+	},
+	Hard = {
+		Id = "Hard",
+		DetectionRange = 450,
+		AttackRange = 200,
+		FireCooldown = 0.95,
+		Throttle = 1.0,
+		WheelSpeed = 58,
+		MGDamage = 7,
+		PreferCrates = true,
+	},
+}
+
+-- Configuración de Bots simples (valores de respaldo)
 Config.BOTS_ENABLED = true
 Config.BOT_COUNT = 3
 Config.BOT_SPEED = 45

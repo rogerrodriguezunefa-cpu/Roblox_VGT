@@ -26,6 +26,10 @@ local matchState = ReplicatedStorage:WaitForChild("MatchState")
 local phaseVal = matchState:WaitForChild("Phase") :: StringValue
 local timeLeftVal = matchState:WaitForChild("TimeLeft") :: IntValue
 local winnerVal = matchState:WaitForChild("WinnerText") :: StringValue
+local gameModeVal = matchState:WaitForChild("GameMode") :: StringValue
+local vigScoreVal = matchState:WaitForChild("TeamVigilantesScore") :: IntValue
+local coyScoreVal = matchState:WaitForChild("TeamCoyotesScore") :: IntValue
+local aliveCountVal = matchState:WaitForChild("AliveCount") :: IntValue
 
 local activeCar: Model? = nil
 local activeSeat: VehicleSeat? = nil
@@ -545,7 +549,7 @@ garageFrame.Size = UDim2.fromScale(0.9, 0.84)
 garageFrame.Position = UDim2.fromScale(0.5, 0.5)
 garageFrame.BackgroundColor3 = Color3.fromRGB(16, 18, 24)
 garageFrame.BackgroundTransparency = 0.05
-garageFrame.Visible = true
+garageFrame.Visible = false
 garageFrame.Active = true
 garageFrame.Parent = matchGui
 
@@ -1135,10 +1139,34 @@ RunService.RenderStepped:Connect(function(dt: number)
 	local deaths = if deathsVal then deathsVal.Value else 0
 	local dmg = if dmgVal then dmgVal.Value else 0
 
-	if phaseVal.Value == "FinRonda" then
+	local curPhase = phaseVal.Value
+	local curMode = gameModeVal.Value
+	local inMatch = (curPhase == "EnPartida")
+	garageBtn.Visible = inMatch and curMode ~= "LastCarStanding"
+	arenaBtn.Visible = false
+	camResetBtn.Visible = inMatch
+
+	if curPhase == "Lobby" then
+		matchLabel.Text = I18n.T("LOBBY_BAR")
+		winnerBanner.Visible = false
+		garageFrame.Visible = false
+		arenaFrame.Visible = false
+	elseif curPhase == "Countdown" then
+		matchLabel.Text = string.format(I18n.T("COUNTDOWN_BAR"), totalSec)
+		winnerBanner.Visible = false
+		garageFrame.Visible = false
+		arenaFrame.Visible = false
+	elseif curPhase == "FinRonda" then
 		matchLabel.Text = string.format(I18n.T("NEW_ROUND") .. "  |  %d / %d / %d", totalSec, kills, deaths, dmg)
 		winnerBanner.Text = winnerVal.Value
 		winnerBanner.Visible = true
+		garageFrame.Visible = false
+	elseif curMode == "TeamDeathmatch" then
+		matchLabel.Text = string.format("%02d:%02d  |  VIG %d - %d COY  |  %s: %d", mins, secs, vigScoreVal.Value, coyScoreVal.Value, I18n.T("KILLS"), kills)
+		winnerBanner.Visible = false
+	elseif curMode == "LastCarStanding" then
+		matchLabel.Text = string.format("%02d:%02d  |  %s: %d  |  %s: %d", mins, secs, I18n.T("ALIVE"), aliveCountVal.Value, I18n.T("DAMAGE"), dmg)
+		winnerBanner.Visible = false
 	else
 		matchLabel.Text = string.format("%02d:%02d  |  %s: %d  |  %s: %d  |  %s: %d", mins, secs, I18n.T("KILLS"), kills, I18n.T("DEATHS"), deaths, I18n.T("DAMAGE"), dmg)
 		winnerBanner.Visible = false
@@ -1322,8 +1350,14 @@ RunService.RenderStepped:Connect(function(dt: number)
 		local bestScore = math.huge
 		local bestDist = 0
 		local forward = chassis.CFrame.LookVector
+		local myTeam = activeCar:GetAttribute("Team")
+		local isTdm = (gameModeVal.Value == "TeamDeathmatch")
 		for _, otherCar in ipairs(vehiclesDir:GetChildren()) do
 			if otherCar:IsA("Model") and otherCar ~= activeCar and otherCar:GetAttribute("IsVehicle") and not otherCar:GetAttribute("Destroyed") then
+				local otherTeam = otherCar:GetAttribute("Team")
+				if isTdm and typeof(myTeam) == "string" and myTeam ~= "" and myTeam == otherTeam then
+					continue
+				end
 				local otherChassis = otherCar.PrimaryPart
 				if otherChassis then
 					local offset = otherChassis.Position - chassis.Position
@@ -1451,6 +1485,10 @@ RunService.RenderStepped:Connect(function(dt: number)
 						nx = (nx / mag) * 0.92
 						nz = (nz / mag) * 0.92
 					end
+					local otherTeam = otherCar:GetAttribute("Team")
+					local myRadarTeam = activeCar:GetAttribute("Team")
+					local isAlly = (gameModeVal.Value == "TeamDeathmatch") and typeof(myRadarTeam) == "string" and myRadarTeam ~= "" and myRadarTeam == otherTeam
+					blip.BackgroundColor3 = if isAlly then Color3.fromRGB(70, 210, 255) else Color3.fromRGB(255, 65, 65)
 					blip.Position = UDim2.new(0.5 + nx * 0.48, -4, 0.5 + nz * 0.48, -4)
 					blip.Visible = true
 				end
@@ -1498,5 +1536,7 @@ end)
 
 returnToGarageRemote.OnClientEvent:Connect(function()
 	arenaFrame.Visible = false
-	garageFrame.Visible = true
+	if phaseVal.Value == "EnPartida" and gameModeVal.Value ~= "LastCarStanding" then
+		garageFrame.Visible = true
+	end
 end)

@@ -9,16 +9,29 @@ local ServerScriptService = game:GetService("ServerScriptService")
 
 local ProjectileService = require(ServerScriptService:WaitForChild("ProjectileService"))
 local VehicleHealthService = require(ServerScriptService:WaitForChild("VehicleHealthService"))
+local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
 
 local BotAIService = {}
 
 local AI_CONFIG = {
-	DetectionRange = 350,   -- Distancia máxima para detectar enemigos
-	AttackRange = 160,      -- Distancia ideal para empezar a disparar
 	MinCombatDistance = 35, -- Distancia mínima para no chocar de frente al disparar
 	SensorLength = 28,      -- Longitud de rayos frontales para esquivar muros
-	FireCooldown = 1.6,     -- Tiempo entre disparos del bot
 }
+
+local function isTeamMode(): boolean
+	local matchState = ReplicatedStorage:FindFirstChild("MatchState")
+	local modeVal = matchState and matchState:FindFirstChild("GameMode") :: StringValue?
+	return modeVal ~= nil and modeVal.Value == "TeamDeathmatch"
+end
+
+local function isTeammate(carA: Model, carB: Model): boolean
+	if not isTeamMode() then
+		return false
+	end
+	local teamA = carA:GetAttribute("Team")
+	local teamB = carB:GetAttribute("Team")
+	return typeof(teamA) == "string" and teamA ~= "" and teamA == teamB
+end
 
 -- Verifica si el bot tiene alguna arma con munición equipada
 local function getActiveWeapon(botVehicle: Model): Model?
@@ -53,21 +66,23 @@ local function findNearestCrate(originPos: Vector3): BasePart?
 end
 
 -- Busca el vehículo enemigo vivo más cercano
-local function findNearestEnemy(botVehicle: Model): Model?
+local function findNearestEnemy(botVehicle: Model, detectionRange: number): Model?
 	local myChassis = botVehicle.PrimaryPart
 	if not myChassis then
 		return nil
 	end
 
 	local nearest: Model? = nil
-	local shortestDist = AI_CONFIG.DetectionRange
+	local shortestDist = detectionRange
 
 	for _, vehicle in ipairs(CollectionService:GetTagged("CombatVehicle")) do
 		if vehicle:IsA("Model")
 			and vehicle ~= botVehicle
 			and vehicle.PrimaryPart
 			and not vehicle:GetAttribute("IsDestroyed")
+			and not vehicle:GetAttribute("Destroyed")
 			and ((vehicle:GetAttribute("Health") :: number?) or 0) > 0
+			and not isTeammate(botVehicle, vehicle)
 		then
 			local dist = (vehicle.PrimaryPart.Position - myChassis.Position).Magnitude
 			if dist < shortestDist then
@@ -77,6 +92,29 @@ local function findNearestEnemy(botVehicle: Model): Model?
 		end
 	end
 	return nearest
+end
+
+local function botFireMG(botVehicle: Model, targetVehicle: Model, mgDamage: number)
+	local myChassis = botVehicle.PrimaryPart
+	local targetRoot = targetVehicle.PrimaryPart
+	if not myChassis or not targetRoot then
+		return
+	end
+	local origin = myChassis.Position + myChassis.CFrame.LookVector * 6 + Vector3.new(0, 1.5, 0)
+	local targetPos = targetRoot.Position
+	local botTeam = botVehicle:GetAttribute("Team")
+	if typeof(botTeam) == "string" and botTeam ~= "" then
+		targetVehicle:SetAttribute("LastAttackerTeam", botTeam)
+	end
+	local botOwner = (botVehicle:GetAttribute("OwnerName") :: string?) or botVehicle.Name
+	targetVehicle:SetAttribute("LastAttacker", botOwner)
+
+	local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+	local weaponVFX = if remotes then remotes:FindFirstChild("WeaponVFX") else nil
+	if weaponVFX and weaponVFX:IsA("RemoteEvent") then
+		weaponVFX:FireAllClients(origin, targetPos, "BotMG")
+	end
+	VehicleHealthService.ApplyDamage(targetVehicle, mgDamage, targetPos)
 end
 
 -- Ejecuta el disparo del bot usando ProjectileService o rayos de energía
@@ -95,6 +133,12 @@ local function botFireWeapon(botVehicle: Model, weaponModel: Model, targetVehicl
 	end
 
 	local spawnCFrame = muzzlePart.CFrame * CFrame.new(0, 0, -4)
+	local botTeam = botVehicle:GetAttribute("Team")
+	if typeof(botTeam) == "string" and botTeam ~= "" then
+		targetVehicle:SetAttribute("LastAttackerTeam", botTeam)
+	end
+	local botOwner = (botVehicle:GetAttribute("OwnerName") :: string?) or botVehicle.Name
+	targetVehicle:SetAttribute("LastAttacker", botOwner)
 
 	if weaponId == "InterceptorMissiles" or weaponId == "ScatterMissiles" then
 		ProjectileService.SpawnHomingMissile(spawnCFrame, targetVehicle, botVehicle, nil, 120, 35)
@@ -124,10 +168,14 @@ local function botFireWeapon(botVehicle: Model, weaponModel: Model, targetVehicl
 end
 
 -- Inicia el bucle de inteligencia artificial para un vehículo bot
-function BotAIService.StartBotAI(botVehicle: Model)
+function BotAIService.StartBotAI(botVehicle: Model, difficultyId: string?)
 	if botVehicle:GetAttribute("BotAIActive") then
 		return
 	end
+
+	local diffKey = difficultyId or (botVehicle:GetAttribute("BotDifficulty") :: string?) or "Medium"
+	local diffCfg = Config.BOT_DIFFICULTIES[diffKey] or Config.BOT_DIFFICULTIES.Medium
+	botVehicle:SetAttribute("BotDifficulty", diffCfg.Id)
 
 	local chassisInst = botVehicle.PrimaryPart or botVehicle:FindFirstChild("Chassis")
 	if not chassisInst or not chassisInst:IsA("BasePart") then
@@ -191,12 +239,12 @@ function BotAIService.StartBotAI(botVehicle: Model)
 			return
 		end
 
-		-- 2. Decidir objetivo (buscar caja si no tiene armas, o cazar enemigo)
+		-- 2. Decidir objetivo (buscar caja si prefiere cajas y no tiene arma, o cazar enemigo)
 		local activeWeapon = getActiveWeapon(botVehicle)
-		local enemy = findNearestEnemy(botVehicle)
+		local enemy = findNearestEnemy(botVehicle, diffCfg.DetectionRange)
 		local goalPosition: Vector3? = nil
 
-		if not activeWeapon then
+		if not activeWeapon and diffCfg.PreferCrates then
 			local crate = findNearestCrate(myPos)
 			if crate then
 				goalPosition = crate.Position
@@ -208,7 +256,7 @@ function BotAIService.StartBotAI(botVehicle: Model)
 		end
 
 		-- 3. Navegación y evasión de obstáculos por raycast
-		local throttle = 0.85
+		local throttle = diffCfg.Throttle
 		local steer = 0
 
 		local leftSensorDir = (forward - right * 0.45).Unit * AI_CONFIG.SensorLength
@@ -246,16 +294,20 @@ function BotAIService.StartBotAI(botVehicle: Model)
 		seat.ThrottleFloat = throttle
 		seat.SteerFloat = steer
 
-		-- 4. Lógica de disparo
-		if activeWeapon and enemy and enemy.PrimaryPart then
+		-- 4. Lógica de disparo (arma equipada o ametralladora base según dificultad)
+		if enemy and enemy.PrimaryPart then
 			local toEnemy = enemy.PrimaryPart.Position - myPos
 			local dist = toEnemy.Magnitude
 			if dist > 0.001 then
 				local aimDot = forward:Dot(toEnemy.Unit)
-				if dist <= AI_CONFIG.AttackRange and aimDot >= 0.82 then
-					if os.clock() - lastFireTime >= AI_CONFIG.FireCooldown then
+				if dist <= diffCfg.AttackRange and aimDot >= 0.82 then
+					if os.clock() - lastFireTime >= diffCfg.FireCooldown then
 						lastFireTime = os.clock()
-						botFireWeapon(botVehicle, activeWeapon, enemy)
+						if activeWeapon then
+							botFireWeapon(botVehicle, activeWeapon, enemy)
+						elseif aimDot >= 0.84 then
+							botFireMG(botVehicle, enemy, diffCfg.MGDamage)
+						end
 					end
 				end
 			end

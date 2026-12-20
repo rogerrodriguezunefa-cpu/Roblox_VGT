@@ -1,6 +1,13 @@
+--!strict
+-- ServerScriptService/GameLoop.server.luau
+-- Gestor central de Lobby de Salas (2-6 jugadores), 3 modos (FFA, TeamDeathmatch, LastCarStanding),
+-- bots opcionales con dificultad seleccionable (Easy, Medium, Hard) y ciclo de rondas.
+
+local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local ServerScriptService = game:GetService("ServerScriptService")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -11,8 +18,6 @@ local VehicleFactory = require(Shared:WaitForChild("VehicleFactory"))
 local remotes = Instance.new("Folder")
 remotes.Name = "Remotes"
 remotes.Parent = ReplicatedStorage
-
-local BotAIService = require(game:GetService("ServerScriptService"):WaitForChild("BotAIService"))
 
 local flipRemote = Instance.new("RemoteEvent")
 flipRemote.Name = "FlipVehicle"
@@ -30,6 +35,14 @@ local returnToGarageRemote = Instance.new("RemoteEvent")
 returnToGarageRemote.Name = "ReturnToGarage"
 returnToGarageRemote.Parent = remotes
 
+local lobbyActionRemote = Instance.new("RemoteEvent")
+lobbyActionRemote.Name = "LobbyAction"
+lobbyActionRemote.Parent = remotes
+
+local matchNotificationRemote = Instance.new("RemoteEvent")
+matchNotificationRemote.Name = "MatchNotification"
+matchNotificationRemote.Parent = remotes
+
 -- Estado de la partida replicado a los clientes
 local matchState = Instance.new("Folder")
 matchState.Name = "MatchState"
@@ -37,7 +50,7 @@ matchState.Parent = ReplicatedStorage
 
 local phaseVal = Instance.new("StringValue")
 phaseVal.Name = "Phase"
-phaseVal.Value = "EnPartida"
+phaseVal.Value = "Lobby"
 phaseVal.Parent = matchState
 
 local timeLeftVal = Instance.new("IntValue")
@@ -55,15 +68,198 @@ currentArenaVal.Name = "CurrentArena"
 currentArenaVal.Value = "GhostTown"
 currentArenaVal.Parent = matchState
 
+local gameModeVal = Instance.new("StringValue")
+gameModeVal.Name = "GameMode"
+gameModeVal.Value = "FFA"
+gameModeVal.Parent = matchState
+
+local botDiffVal = Instance.new("StringValue")
+botDiffVal.Name = "BotDifficulty"
+botDiffVal.Value = "Medium"
+botDiffVal.Parent = matchState
+
+local botsEnabledVal = Instance.new("BoolValue")
+botsEnabledVal.Name = "BotsEnabled"
+botsEnabledVal.Value = true
+botsEnabledVal.Parent = matchState
+
+local maxPlayersVal = Instance.new("IntValue")
+maxPlayersVal.Name = "MaxPlayers"
+maxPlayersVal.Value = Config.LOBBY.MAX_PLAYERS
+maxPlayersVal.Parent = matchState
+
+local vigScoreVal = Instance.new("IntValue")
+vigScoreVal.Name = "TeamVigilantesScore"
+vigScoreVal.Value = 0
+vigScoreVal.Parent = matchState
+
+local coyScoreVal = Instance.new("IntValue")
+coyScoreVal.Name = "TeamCoyotesScore"
+coyScoreVal.Value = 0
+coyScoreVal.Parent = matchState
+
+local aliveCountVal = Instance.new("IntValue")
+aliveCountVal.Name = "AliveCount"
+aliveCountVal.Value = 0
+aliveCountVal.Parent = matchState
+
+local activeRoomJsonVal = Instance.new("StringValue")
+activeRoomJsonVal.Name = "ActiveRoomJson"
+activeRoomJsonVal.Value = "[]"
+activeRoomJsonVal.Parent = matchState
+
+-- Requerir BotAIService después de crear Remotes y MatchState
+local BotAIService = require(ServerScriptService:WaitForChild("BotAIService"))
+
 -- Carpeta de vehículos activos
 local vehiclesFolder = Instance.new("Folder")
 vehiclesFolder.Name = "ActiveVehicles"
 vehiclesFolder.Parent = Workspace
 
+-- Tipos de sala y bots
+type RoomMember = {
+	UserId: number,
+	Name: string,
+	VehicleId: string,
+	Team: string,
+	Ready: boolean,
+}
+
+type Room = {
+	Id: string,
+	HostUserId: number,
+	HostName: string,
+	Mode: string,
+	ArenaId: string,
+	MaxPlayers: number,
+	FillBots: boolean,
+	BotDifficulty: string,
+	State: string, -- "Waiting" | "InMatch"
+	Members: { RoomMember },
+}
+
+type BotState = {
+	Model: Model,
+	SteerDir: number,
+	NextDecision: number,
+	ReverseUntil: number,
+	UpsideDownSince: number?,
+	WheelSpeed: number,
+}
+
 local playerCars: { [Player]: Model } = {}
 local playerSelectedVehicle: { [Player]: string } = {}
-local playerHasSelected: { [Player]: boolean } = {}
 local lastFlipTime: { [Player]: number } = {}
+local rooms: { Room } = {}
+local nextRoomNum = 1
+local bots: { BotState } = {}
+local activeMatchRoom: Room? = nil
+local matchIdCounter = 0
+
+local function broadcastRooms()
+	local ok, encoded = pcall(function()
+		return HttpService:JSONEncode(rooms)
+	end)
+	if ok and typeof(encoded) == "string" then
+		activeRoomJsonVal.Value = encoded
+	end
+end
+
+local function findRoomById(roomId: string): (Room?, number?)
+	for i, r in ipairs(rooms) do
+		if r.Id == roomId then
+			return r, i
+		end
+	end
+	return nil, nil
+end
+
+local function findPlayerRoom(player: Player): (Room?, RoomMember?, number?, number?)
+	for ri, r in ipairs(rooms) do
+		for mi, m in ipairs(r.Members) do
+			if m.UserId == player.UserId then
+				return r, m, ri, mi
+			end
+		end
+	end
+	return nil, nil, nil, nil
+end
+
+local function countTeamMembers(room: Room): (number, number)
+	local vig = 0
+	local coy = 0
+	for _, m in ipairs(room.Members) do
+		if m.Team == "Coyotes" then
+			coy += 1
+		else
+			vig += 1
+		end
+	end
+	return vig, coy
+end
+
+local function autoPickTeam(room: Room): string
+	local vig, coy = countTeamMembers(room)
+	if coy < vig then
+		return "Coyotes"
+	end
+	return "Vigilantes"
+end
+
+local function removePlayerFromRoom(player: Player)
+	local room, _, ri, mi = findPlayerRoom(player)
+	if not room or not ri or not mi then
+		return
+	end
+	table.remove(room.Members, mi)
+	if #room.Members == 0 then
+		table.remove(rooms, ri)
+	elseif room.HostUserId == player.UserId then
+		local newHost = room.Members[1]
+		room.HostUserId = newHost.UserId
+		room.HostName = newHost.Name
+		newHost.Ready = true
+	end
+	broadcastRooms()
+end
+
+local function sanitizeMode(mode: any): string
+	if typeof(mode) == "string" and Config.MODES[mode] then
+		return mode
+	end
+	return "FFA"
+end
+
+local function sanitizeArena(arenaId: any): string
+	if typeof(arenaId) == "string" and Config.ARENAS[arenaId] then
+		return arenaId
+	end
+	return "GhostTown"
+end
+
+local function sanitizeDifficulty(diff: any): string
+	if typeof(diff) == "string" and Config.BOT_DIFFICULTIES[diff] then
+		return diff
+	end
+	return "Medium"
+end
+
+local function sanitizeVehicle(vehicleId: any): string
+	if typeof(vehicleId) == "string" then
+		local vCfg = Config.VEHICLE_TYPES[vehicleId]
+		if vCfg and vCfg.Enabled then
+			return vehicleId
+		end
+	end
+	return "Rattler"
+end
+
+local function sanitizeMaxPlayers(val: any): number
+	if typeof(val) == "number" then
+		return math.clamp(math.floor(val), Config.LOBBY.MIN_PLAYERS, Config.LOBBY.MAX_PLAYERS)
+	end
+	return Config.LOBBY.MAX_PLAYERS
+end
 
 local function setNetworkOwnerRecursive(model: Model, owner: Player?)
 	for _, desc in ipairs(model:GetDescendants()) do
@@ -92,21 +288,87 @@ local function flipCar(car: Model)
 	chassis.AssemblyAngularVelocity = Vector3.zero
 end
 
-flipRemote.OnServerEvent:Connect(function(player: Player)
-	local now = os.clock()
-	if lastFlipTime[player] and now - lastFlipTime[player] < 2.0 then
+local function clearAllActiveVehicles()
+	table.clear(bots)
+	for p, car in pairs(playerCars) do
+		if car and car.Parent then
+			car:Destroy()
+		end
+		playerCars[p] = nil
+	end
+	for _, child in ipairs(vehiclesFolder:GetChildren()) do
+		child:Destroy()
+	end
+	aliveCountVal.Value = 0
+end
+
+local function tintBotGuiForTeam(botCar: Model, teamId: string?, driverName: string)
+	local billboard = botCar:FindFirstChild("BotHealthGui")
+	local bg = billboard and billboard:FindFirstChild("Bg")
+	local fill = bg and bg:FindFirstChild("Fill") :: Frame?
+	local label = bg and bg:FindFirstChild("Label") :: TextLabel?
+	if teamId and Config.TEAMS[teamId] then
+		local tColor = Config.TEAMS[teamId].Color
+		if fill then
+			fill.BackgroundColor3 = tColor
+		end
+		if label then
+			label.Text = string.format("[%s] %s", string.sub(string.upper(teamId), 1, 3), driverName)
+		end
+	elseif label then
+		label.Text = string.format("%s 100", driverName)
+	end
+end
+
+local function countAliveVehicles(): { Model }
+	local alive: { Model } = {}
+	for _, child in ipairs(vehiclesFolder:GetChildren()) do
+		if child:IsA("Model")
+			and child:GetAttribute("IsVehicle")
+			and not child:GetAttribute("Destroyed")
+			and not child:GetAttribute("IsDestroyed")
+			and ((child:GetAttribute("Health") :: number?) or 0) > 0
+		then
+			table.insert(alive, child)
+		end
+	end
+	return alive
+end
+
+local function recordTeamKillScore(destroyedCar: Model)
+	if gameModeVal.Value ~= "TeamDeathmatch" then
 		return
 	end
-	lastFlipTime[player] = now
-
-	local car = playerCars[player]
-	if car and car.Parent then
-		flipCar(car)
+	local victimTeam = destroyedCar:GetAttribute("Team")
+	if victimTeam == "Vigilantes" then
+		coyScoreVal.Value += 1
+	elseif victimTeam == "Coyotes" then
+		vigScoreVal.Value += 1
+	else
+		local atkTeam = destroyedCar:GetAttribute("LastAttackerTeam")
+		if atkTeam == "Vigilantes" then
+			vigScoreVal.Value += 1
+		elseif atkTeam == "Coyotes" then
+			coyScoreVal.Value += 1
+		end
 	end
-end)
+end
 
-local function spawnPlayerCar(player: Player, character: Model)
-	-- Eliminar auto anterior si existía
+local function getSpawnCFrame(slotIndex: number, totalSlots: number, teamId: string?): CFrame
+	local radius = 68
+	local angle: number
+	if gameModeVal.Value == "TeamDeathmatch" and teamId then
+		local baseAngle = if teamId == "Vigilantes" then 0 else math.pi
+		local spread = (slotIndex - 1) * 0.35 - 0.35
+		angle = baseAngle + spread
+	else
+		angle = ((slotIndex - 1) / math.max(1, totalSlots)) * math.pi * 2
+	end
+	local pos = Vector3.new(math.cos(angle) * radius, 5, math.sin(angle) * radius)
+	return CFrame.lookAt(pos, Vector3.new(0, 5, 0))
+end
+
+local function spawnPlayerCar(player: Player, character: Model, spawnCFOverride: CFrame?)
 	if playerCars[player] then
 		playerCars[player]:Destroy()
 		playerCars[player] = nil
@@ -117,11 +379,17 @@ local function spawnPlayerCar(player: Player, character: Model)
 		return
 	end
 
-	local spawnAngle = math.random() * math.pi * 2
-	local spawnPos = Vector3.new(math.cos(spawnAngle) * 58, 5, math.sin(spawnAngle) * 58)
-	local spawnCF = CFrame.lookAt(spawnPos, Vector3.new(0, 5, 0))
+	local spawnCF = spawnCFOverride
+	if not spawnCF then
+		local spawnAngle = math.random() * math.pi * 2
+		local spawnPos = Vector3.new(math.cos(spawnAngle) * 58, 5, math.sin(spawnAngle) * 58)
+		spawnCF = CFrame.lookAt(spawnPos, Vector3.new(0, 5, 0))
+	end
 
 	local selectedId = playerSelectedVehicle[player] or "Rattler"
+	local teamAttr = player:GetAttribute("Team")
+	local teamId = if typeof(teamAttr) == "string" and teamAttr ~= "" then teamAttr else ""
+
 	local car = VehicleFactory.CreateCar({
 		Name = player.Name .. "_Car",
 		CFrame = spawnCF,
@@ -129,21 +397,36 @@ local function spawnPlayerCar(player: Player, character: Model)
 		OwnerName = player.Name,
 		VehicleType = selectedId,
 	})
+	if teamId ~= "" then
+		car:SetAttribute("Team", teamId)
+	end
 	car.Parent = vehiclesFolder
 	playerCars[player] = car
 
+	local myMatchId = matchIdCounter
 	local handledDestruction = false
 	local function onCarDestroyed()
 		if handledDestruction then
 			return
 		end
 		handledDestruction = true
-		task.delay(4, function() -- Tiempo para ver la explosión de bloques
-			if player.Parent and playerCars[player] == car then
-				returnToGarageRemote:FireClient(player)
-				player:LoadCharacter()
+
+		if phaseVal.Value == "EnPartida" and myMatchId == matchIdCounter then
+			recordTeamKillScore(car)
+
+			if gameModeVal.Value == "LastCarStanding" then
+				player:SetAttribute("Eliminated", true)
+				aliveCountVal.Value = #countAliveVehicles()
+				return
 			end
-		end)
+
+			task.delay(4, function()
+				if player.Parent and playerCars[player] == car and phaseVal.Value == "EnPartida" and myMatchId == matchIdCounter then
+					returnToGarageRemote:FireClient(player)
+					player:LoadCharacter()
+				end
+			end)
+		end
 	end
 
 	car:GetAttributeChangedSignal("IsDestroyed"):Connect(function()
@@ -158,11 +441,13 @@ local function spawnPlayerCar(player: Player, character: Model)
 		end
 	end)
 
-	-- Dar propiedad de red al jugador para conducción sin lag
 	setNetworkOwnerRecursive(car, player)
 
-	local seat = car:WaitForChild("DriverSeat") :: VehicleSeat
-	local chassis = car.PrimaryPart :: BasePart
+	local seat = car:WaitForChild("DriverSeat", 5) :: VehicleSeat?
+	local chassis = car.PrimaryPart :: BasePart?
+	if not seat or not chassis then
+		return
+	end
 	local enterPrompt = chassis:FindFirstChild("EnterPrompt") :: ProximityPrompt?
 
 	seat:GetPropertyChangedSignal("Occupant"):Connect(function()
@@ -171,7 +456,6 @@ local function spawnPlayerCar(player: Player, character: Model)
 			enterPrompt.Enabled = not occupied
 		end
 		if not occupied then
-			-- Frenar suavemente si el conductor salió del auto
 			local motors = car:FindFirstChild("DriveMotors")
 			if motors then
 				for _, hinge in ipairs(motors:GetChildren()) do
@@ -188,6 +472,13 @@ local function spawnPlayerCar(player: Player, character: Model)
 			if seat.Occupant ~= nil then
 				return
 			end
+			if gameModeVal.Value == "TeamDeathmatch" then
+				local pTeam = triggerPlayer:GetAttribute("Team")
+				local cTeam = car:GetAttribute("Team")
+				if typeof(pTeam) == "string" and pTeam ~= "" and pTeam ~= cTeam then
+					return
+				end
+			end
 			local char = triggerPlayer.Character
 			local hum = char and char:FindFirstChildOfClass("Humanoid")
 			if hum and hum.Health > 0 then
@@ -202,172 +493,6 @@ local function spawnPlayerCar(player: Player, character: Model)
 		seat:Sit(humanoid)
 	end
 end
-
-selectVehicleRemote.OnServerEvent:Connect(function(player: Player, vehicleId: string)
-	local vCfg = if typeof(vehicleId) == "string" then Config.VEHICLE_TYPES[vehicleId] else nil
-	if not vCfg or not vCfg.Enabled then
-		return
-	end
-	playerSelectedVehicle[player] = vehicleId
-	playerHasSelected[player] = true
-	if player.Character then
-		spawnPlayerCar(player, player.Character)
-	end
-end)
-
-selectArenaRemote.OnServerEvent:Connect(function(_player: Player, arenaId: string)
-	if typeof(arenaId) ~= "string" or not Config.ARENAS[arenaId] then
-		return
-	end
-	local buildEvt = game:GetService("ServerScriptService"):FindFirstChild("BuildArenaEvent") :: BindableEvent?
-	if buildEvt then
-		buildEvt:Fire(arenaId)
-	end
-	for _, p in ipairs(Players:GetPlayers()) do
-		if p.Character then
-			spawnPlayerCar(p, p.Character)
-		end
-	end
-end)
-
-Players.PlayerAdded:Connect(function(player: Player)
-	playerSelectedVehicle[player] = "Rattler"
-
-	local leaderstats = Instance.new("Folder")
-	leaderstats.Name = "leaderstats"
-	leaderstats.Parent = player
-
-	local kills = Instance.new("IntValue")
-	kills.Name = "Eliminaciones"
-	kills.Value = 0
-	kills.Parent = leaderstats
-
-	local deaths = Instance.new("IntValue")
-	deaths.Name = "Muertes"
-	deaths.Value = 0
-	deaths.Parent = leaderstats
-
-	local damageDealt = Instance.new("IntValue")
-	damageDealt.Name = "Daño"
-	damageDealt.Value = 0
-	damageDealt.Parent = leaderstats
-
-	player.CharacterAdded:Connect(function(character: Model)
-		if playerHasSelected[player] then
-			spawnPlayerCar(player, character)
-		end
-	end)
-end)
-
-Players.PlayerRemoving:Connect(function(player: Player)
-	if playerCars[player] then
-		playerCars[player]:Destroy()
-		playerCars[player] = nil
-	end
-	playerSelectedVehicle[player] = nil
-	playerHasSelected[player] = nil
-	lastFlipTime[player] = nil
-end)
-
--- ==========================================
--- GESTOR DE RONDAS (Fase 5)
--- ==========================================
-task.spawn(function()
-	while true do
-		phaseVal.Value = "EnPartida"
-		winnerVal.Value = ""
-		for t = Config.MATCH.ROUND_DURATION, 1, -1 do
-			timeLeftVal.Value = t
-			task.wait(1)
-		end
-
-		-- Calcular ganador de la ronda (1° más bajas, 2° menos muertes, 3° más daño)
-		phaseVal.Value = "FinRonda"
-		local bestPlayer: Player? = nil
-		local bestKills = -1
-		local bestDeaths = math.huge
-		local bestDamage = -1
-
-		for _, p in ipairs(Players:GetPlayers()) do
-			local ls = p:FindFirstChild("leaderstats")
-			local kVal = ls and ls:FindFirstChild("Eliminaciones") :: IntValue?
-			local dVal = ls and ls:FindFirstChild("Muertes") :: IntValue?
-			local dmgVal = ls and ls:FindFirstChild("Daño") :: IntValue?
-
-			local k = if kVal then kVal.Value else 0
-			local d = if dVal then dVal.Value else 0
-			local dmg = if dmgVal then dmgVal.Value else 0
-
-			local isBetter = false
-			if k > bestKills then
-				isBetter = true
-			elseif k == bestKills then
-				if d < bestDeaths then
-					isBetter = true
-				elseif d == bestDeaths and dmg > bestDamage then
-					isBetter = true
-				end
-			end
-
-			if isBetter then
-				bestPlayer = p
-				bestKills = k
-				bestDeaths = d
-				bestDamage = dmg
-			end
-		end
-
-		if bestPlayer and (bestKills > 0 or bestDamage > 0) then
-			winnerVal.Value = string.format(
-				"¡Ganador: %s! (%d bajas | %d muertes | %d daño)",
-				bestPlayer.Name,
-				bestKills,
-				bestDeaths,
-				bestDamage
-			)
-		else
-			winnerVal.Value = "¡Fin de la ronda!"
-		end
-
-		for t = Config.MATCH.INTERMISSION, 1, -1 do
-			timeLeftVal.Value = t
-			task.wait(1)
-		end
-
-		-- Reiniciar puntajes y autos para la nueva ronda
-		for _, p in ipairs(Players:GetPlayers()) do
-			local ls = p:FindFirstChild("leaderstats")
-			local k = ls and ls:FindFirstChild("Eliminaciones") :: IntValue?
-			local d = ls and ls:FindFirstChild("Muertes") :: IntValue?
-			local dmg = ls and ls:FindFirstChild("Daño") :: IntValue?
-			if k then
-				k.Value = 0
-			end
-			if d then
-				d.Value = 0
-			end
-			if dmg then
-				dmg.Value = 0
-			end
-			if p.Character then
-				spawnPlayerCar(p, p.Character)
-			end
-		end
-	end
-end)
-
--- ==========================================
--- BOTS SIMPLES DE PRUEBA (Fase 1)
--- ==========================================
-type BotState = {
-	Model: Model,
-	SteerDir: number,
-	NextDecision: number,
-	ReverseUntil: number,
-	UpsideDownSince: number?,
-}
-
-local bots: { BotState } = {}
 
 local function applyWheelControl(car: Model, throttle: number, steer: number, speed: number)
 	local motors = car:FindFirstChild("DriveMotors")
@@ -389,31 +514,33 @@ local function applyWheelControl(car: Model, throttle: number, steer: number, sp
 	end
 end
 
-local function spawnBot(index: number)
-	local botColors = {
-		Color3.fromRGB(50, 130, 210),
-		Color3.fromRGB(65, 185, 95),
-		Color3.fromRGB(210, 165, 45),
-		Color3.fromRGB(160, 75, 200),
-	}
-	local angle = (index / math.max(1, Config.BOT_COUNT)) * math.pi * 2
-	local radius = 85
-	local spawnPos = Vector3.new(math.cos(angle) * radius, 5, math.sin(angle) * radius)
-	local spawnCF = CFrame.lookAt(spawnPos, Vector3.new(0, 5, 0))
+local BOT_TYPES = { "Rattler", "Manta", "Van", "StagPickup", "Scorpion", "Clydesdale" }
+local BOT_DRIVERS = { "Sid Burn", "Molo", "Boogie", "Chassey Blue", "Loki", "John Torque" }
 
-	local botTypes = { "Rattler", "Manta", "Van", "StagPickup" }
-	local botDrivers = { "Sid Burn", "Molo", "Boogie", "Chassey Blue" }
-	local driverName = botDrivers[((index - 1) % #botDrivers) + 1]
+local function spawnBot(index: number, totalSlots: number, difficultyId: string, teamId: string?, matchId: number)
+	if phaseVal.Value ~= "EnPartida" or matchId ~= matchIdCounter then
+		return
+	end
+	local diffCfg = Config.BOT_DIFFICULTIES[difficultyId] or Config.BOT_DIFFICULTIES.Medium
+	local spawnCF = getSpawnCFrame(index, totalSlots, teamId)
+	local driverName = BOT_DRIVERS[((index - 1) % #BOT_DRIVERS) + 1]
+	local vehicleType = BOT_TYPES[((index - 1) % #BOT_TYPES) + 1]
+
 	local botCar = VehicleFactory.CreateCar({
 		Name = driverName .. " [" .. index .. "]",
 		CFrame = spawnCF,
 		IsBot = true,
 		OwnerName = driverName,
-		VehicleType = botTypes[((index - 1) % #botTypes) + 1],
+		VehicleType = vehicleType,
 	})
+	botCar:SetAttribute("BotDifficulty", diffCfg.Id)
+	if teamId and teamId ~= "" then
+		botCar:SetAttribute("Team", teamId)
+	end
 	botCar.Parent = vehiclesFolder
+	tintBotGuiForTeam(botCar, teamId, driverName)
 	setNetworkOwnerRecursive(botCar, nil)
-	BotAIService.StartBotAI(botCar)
+	BotAIService.StartBotAI(botCar, diffCfg.Id)
 
 	local botEntry: BotState = {
 		Model = botCar,
@@ -421,6 +548,7 @@ local function spawnBot(index: number)
 		NextDecision = os.clock() + math.random(2, 4),
 		ReverseUntil = 0,
 		UpsideDownSince = nil,
+		WheelSpeed = diffCfg.WheelSpeed,
 	}
 	table.insert(bots, botEntry)
 
@@ -430,15 +558,24 @@ local function spawnBot(index: number)
 			return
 		end
 		botDestroyedHandled = true
+
 		local idx = table.find(bots, botEntry)
 		if idx then
 			table.remove(bots, idx)
 		end
-		task.delay(Config.BOT_RESPAWN_DELAY, function()
-			if Config.BOTS_ENABLED then
-				spawnBot(index)
+
+		if phaseVal.Value == "EnPartida" and matchId == matchIdCounter then
+			recordTeamKillScore(botCar)
+			aliveCountVal.Value = #countAliveVehicles()
+
+			if gameModeVal.Value ~= "LastCarStanding" then
+				task.delay(4.0, function()
+					if phaseVal.Value == "EnPartida" and matchId == matchIdCounter then
+						spawnBot(index, totalSlots, diffCfg.Id, teamId, matchId)
+					end
+				end)
 			end
-		end)
+		end
 	end
 
 	botCar:GetAttributeChangedSignal("IsDestroyed"):Connect(function()
@@ -454,57 +591,554 @@ local function spawnBot(index: number)
 	end)
 end
 
-if Config.BOTS_ENABLED then
-	for i = 1, Config.BOT_COUNT do
-		spawnBot(i)
+local function resetPlayerStats(p: Player)
+	p:SetAttribute("Eliminated", false)
+	local ls = p:FindFirstChild("leaderstats")
+	if not ls then
+		return
+	end
+	local k = ls:FindFirstChild("Eliminaciones") :: IntValue?
+	local d = ls:FindFirstChild("Muertes") :: IntValue?
+	local dmg = ls:FindFirstChild("Daño") :: IntValue?
+	if k then k.Value = 0 end
+	if d then d.Value = 0 end
+	if dmg then dmg.Value = 0 end
+end
+
+local function getPlayerDamage(ownerName: string): number
+	local p = Players:FindFirstChild(ownerName)
+	if not p then
+		return 0
+	end
+	local ls = p:FindFirstChild("leaderstats")
+	local dmg = ls and ls:FindFirstChild("Daño") :: IntValue?
+	return if dmg then dmg.Value else 0
+end
+
+local function runMatch(room: Room)
+	if phaseVal.Value ~= "Lobby" then
+		return
 	end
 
-	RunService.Heartbeat:Connect(function()
-		local now = os.clock()
-		for _, bot in ipairs(bots) do
-			local car = bot.Model
-			local chassis = car.PrimaryPart
-			if not car.Parent or not chassis then
-				continue
-			end
+	matchIdCounter += 1
+	local myMatchId = matchIdCounter
+	activeMatchRoom = room
+	room.State = "InMatch"
 
-			-- Auto-enderezar si el bot quedó volcado
-			if chassis.CFrame.UpVector.Y < 0.2 then
-				if not bot.UpsideDownSince then
-					bot.UpsideDownSince = now
-				elseif now - bot.UpsideDownSince > 2.0 then
-					flipCar(car)
-					bot.UpsideDownSince = nil
-				end
+	local modeCfg = Config.MODES[room.Mode] or Config.MODES.FFA
+	gameModeVal.Value = modeCfg.Id
+	currentArenaVal.Value = room.ArenaId
+	botDiffVal.Value = room.BotDifficulty
+	botsEnabledVal.Value = room.FillBots
+	maxPlayersVal.Value = room.MaxPlayers
+	vigScoreVal.Value = 0
+	coyScoreVal.Value = 0
+	winnerVal.Value = ""
+
+	-- Reset stats y equipos de los participantes humanos
+	local participants: { { Player: Player, Member: RoomMember } } = {}
+	for _, m in ipairs(room.Members) do
+		local p = Players:GetPlayerByUserId(m.UserId)
+		if p then
+			resetPlayerStats(p)
+			if modeCfg.TeamBased then
+				p:SetAttribute("Team", m.Team)
 			else
-				bot.UpsideDownSince = nil
+				p:SetAttribute("Team", "")
 			end
+			playerSelectedVehicle[p] = m.VehicleId
+			table.insert(participants, { Player = p, Member = m })
+		end
+	end
 
-			-- Raycast frontal para esquivar muros y pilares
-			local rayParams = RaycastParams.new()
-			rayParams.FilterType = Enum.RaycastFilterType.Exclude
-			rayParams.FilterDescendantsInstances = { car }
+	-- Construir la arena elegida
+	local buildEvt = ServerScriptService:FindFirstChild("BuildArenaEvent") :: BindableEvent?
+	if buildEvt then
+		buildEvt:Fire(room.ArenaId)
+	end
 
-			local origin = chassis.Position + Vector3.new(0, 0.5, 0)
-			local forward = chassis.CFrame.LookVector
-			local hit = Workspace:Raycast(origin, forward * 28, rayParams)
+	clearAllActiveVehicles()
+	phaseVal.Value = "Countdown"
+	broadcastRooms()
 
-			if hit then
-				if hit.Distance < 10 and now > bot.ReverseUntil then
-					bot.ReverseUntil = now + 1.1
-					bot.SteerDir = -bot.SteerDir
-				end
-				applyWheelControl(car, if now < bot.ReverseUntil then -1 else 0.7, bot.SteerDir, Config.BOT_SPEED)
-			elseif now < bot.ReverseUntil then
-				applyWheelControl(car, -0.9, -bot.SteerDir, Config.BOT_SPEED)
+	for t = Config.LOBBY.COUNTDOWN_SECONDS, 1, -1 do
+		timeLeftVal.Value = t
+		task.wait(1)
+	end
+
+	phaseVal.Value = "EnPartida"
+
+	-- Spawnear jugadores humanos
+	local vigIdx = 0
+	local coyIdx = 0
+	for i, entry in ipairs(participants) do
+		local p = entry.Player
+		local m = entry.Member
+		local teamId = if modeCfg.TeamBased then m.Team else nil
+		local spawnCF: CFrame
+		if modeCfg.TeamBased then
+			if teamId == "Coyotes" then
+				coyIdx += 1
+				spawnCF = getSpawnCFrame(coyIdx, 3, "Coyotes")
 			else
-				if now > bot.NextDecision then
-					bot.NextDecision = now + math.random(2, 5)
-					local choices = { -0.6, 0, 0.6 }
-					bot.SteerDir = choices[math.random(1, #choices)]
+				vigIdx += 1
+				spawnCF = getSpawnCFrame(vigIdx, 3, "Vigilantes")
+			end
+		else
+			spawnCF = getSpawnCFrame(i, math.max(room.MaxPlayers, #participants), nil)
+		end
+
+		if not p.Character then
+			p:LoadCharacter()
+			task.wait(0.2)
+		end
+		if p.Character then
+			spawnPlayerCar(p, p.Character, spawnCF)
+		end
+	end
+
+	-- Bots opcionales según modo y dificultad
+	if room.FillBots then
+		local botCounter = 0
+		if modeCfg.TeamBased then
+			local humanVig = 0
+			local humanCoy = 0
+			for _, entry in ipairs(participants) do
+				if entry.Member.Team == "Coyotes" then
+					humanCoy += 1
+				else
+					humanVig += 1
 				end
-				applyWheelControl(car, 1, bot.SteerDir, Config.BOT_SPEED)
+			end
+			local slotsPerTeam = math.clamp(math.floor(room.MaxPlayers / 2), 1, 3)
+			local targetPerTeam = math.max(slotsPerTeam, math.max(humanVig, humanCoy))
+			local needVig = math.max(0, targetPerTeam - humanVig)
+			local needCoy = math.max(0, targetPerTeam - humanCoy)
+
+			for _ = 1, needVig do
+				botCounter += 1
+				vigIdx += 1
+				spawnBot(botCounter, targetPerTeam * 2, room.BotDifficulty, "Vigilantes", myMatchId)
+			end
+			for _ = 1, needCoy do
+				botCounter += 1
+				coyIdx += 1
+				spawnBot(botCounter, targetPerTeam * 2, room.BotDifficulty, "Coyotes", myMatchId)
+			end
+		else
+			local botsToSpawn = math.max(0, room.MaxPlayers - #participants)
+			local totalSlots = #participants + botsToSpawn
+			for i = 1, botsToSpawn do
+				botCounter += 1
+				spawnBot(#participants + i, totalSlots, room.BotDifficulty, nil, myMatchId)
+			end
+		end
+	end
+
+	-- Bucle de duración de ronda (3 minutos)
+	local aliveList: { Model } = countAliveVehicles()
+	aliveCountVal.Value = #aliveList
+	for t = modeCfg.Duration, 1, -1 do
+		timeLeftVal.Value = t
+		aliveList = countAliveVehicles()
+		aliveCountVal.Value = #aliveList
+		if modeCfg.Id == "LastCarStanding" and #aliveList <= 1 then
+			break
+		end
+		task.wait(1)
+	end
+
+	-- Cálculo de ganador según el modo de juego
+	phaseVal.Value = "FinRonda"
+	aliveList = countAliveVehicles()
+
+	if modeCfg.Id == "TeamDeathmatch" then
+		local vScore = vigScoreVal.Value
+		local cScore = coyScoreVal.Value
+		if vScore > cScore then
+			winnerVal.Value = string.format("¡Ganan los VIGILANTES! (%d - %d)", vScore, cScore)
+		elseif cScore > vScore then
+			winnerVal.Value = string.format("¡Ganan los COYOTES! (%d - %d)", cScore, vScore)
+		else
+			local vigDmg = 0
+			local coyDmg = 0
+			for _, entry in ipairs(participants) do
+				local d = getPlayerDamage(entry.Player.Name)
+				if entry.Member.Team == "Coyotes" then
+					coyDmg += d
+				else
+					vigDmg += d
+				end
+			end
+			if vigDmg > coyDmg then
+				winnerVal.Value = string.format("¡VIGILANTES ganan por daño! (%d - %d)", vScore, cScore)
+			elseif coyDmg > vigDmg then
+				winnerVal.Value = string.format("¡COYOTES ganan por daño! (%d - %d)", cScore, vScore)
+			else
+				winnerVal.Value = string.format("¡Empate entre equipos! (%d - %d)", vScore, cScore)
+			end
+		end
+	elseif modeCfg.Id == "LastCarStanding" then
+		if #aliveList == 1 then
+			local lastCar = aliveList[1]
+			local owner = (lastCar:GetAttribute("OwnerName") :: string?) or lastCar.Name
+			winnerVal.Value = string.format("¡Último en Pie: %s!", owner)
+		elseif #aliveList >= 2 then
+			-- Desempate a 00:00: mayor HP restante, luego mayor daño infligido
+			local bestCar: Model? = nil
+			local bestHp = -1
+			local bestDmg = -1
+			for _, c in ipairs(aliveList) do
+				local hp = (c:GetAttribute("Health") :: number?) or 0
+				local owner = (c:GetAttribute("OwnerName") :: string?) or c.Name
+				local dmg = if c:GetAttribute("IsBot") then 0 else getPlayerDamage(owner)
+				if hp > bestHp or (hp == bestHp and dmg > bestDmg) then
+					bestCar = c
+					bestHp = hp
+					bestDmg = dmg
+				end
+			end
+			if bestCar then
+				local owner = (bestCar:GetAttribute("OwnerName") :: string?) or bestCar.Name
+				winnerVal.Value = string.format("¡Ganador: %s! (%d HP | %d daño)", owner, math.ceil(bestHp), bestDmg)
+			else
+				winnerVal.Value = "¡Empate!"
+			end
+		else
+			winnerVal.Value = "¡Empate! Todos los vehículos fueron destruidos."
+		end
+	else
+		-- Todos contra todos: más bajas -> menos muertes -> más daño
+		local bestPlayer: Player? = nil
+		local bestKills = -1
+		local bestDeaths = math.huge
+		local bestDamage = -1
+
+		for _, entry in ipairs(participants) do
+			local p = entry.Player
+			if p.Parent then
+				local ls = p:FindFirstChild("leaderstats")
+				local kVal = ls and ls:FindFirstChild("Eliminaciones") :: IntValue?
+				local dVal = ls and ls:FindFirstChild("Muertes") :: IntValue?
+				local dmgVal = ls and ls:FindFirstChild("Daño") :: IntValue?
+				local k = if kVal then kVal.Value else 0
+				local d = if dVal then dVal.Value else 0
+				local dmg = if dmgVal then dmgVal.Value else 0
+				if k > bestKills or (k == bestKills and (d < bestDeaths or (d == bestDeaths and dmg > bestDamage))) then
+					bestPlayer = p
+					bestKills = k
+					bestDeaths = d
+					bestDamage = dmg
+				end
+			end
+		end
+
+		if bestPlayer and (bestKills > 0 or bestDamage > 0) then
+			winnerVal.Value = string.format("¡Ganador: %s! (%d bajas | %d muertes | %d daño)", bestPlayer.Name, bestKills, bestDeaths, bestDamage)
+		else
+			winnerVal.Value = "¡Fin de la ronda!"
+		end
+	end
+
+	for t = Config.MATCH.INTERMISSION, 1, -1 do
+		timeLeftVal.Value = t
+		task.wait(1)
+	end
+
+	-- Regresar al Lobby
+	clearAllActiveVehicles()
+	for _, p in ipairs(Players:GetPlayers()) do
+		p:SetAttribute("Eliminated", false)
+		p:SetAttribute("Team", "")
+	end
+
+	room.State = "Waiting"
+	activeMatchRoom = nil
+	phaseVal.Value = "Lobby"
+	winnerVal.Value = ""
+	broadcastRooms()
+end
+
+-- ==========================================
+-- HANDLERS DE REMOTES
+-- ==========================================
+flipRemote.OnServerEvent:Connect(function(player: Player)
+	local now = os.clock()
+	if lastFlipTime[player] and now - lastFlipTime[player] < 2.0 then
+		return
+	end
+	lastFlipTime[player] = now
+
+	local car = playerCars[player]
+	if car and car.Parent then
+		flipCar(car)
+	end
+end)
+
+selectVehicleRemote.OnServerEvent:Connect(function(player: Player, vehicleId: string)
+	local cleanId = sanitizeVehicle(vehicleId)
+	playerSelectedVehicle[player] = cleanId
+
+	local room, member = findPlayerRoom(player)
+	if room and member then
+		member.VehicleId = cleanId
+		broadcastRooms()
+	end
+
+	if phaseVal.Value == "EnPartida" and gameModeVal.Value ~= "LastCarStanding" then
+		if player.Character and not player:GetAttribute("Eliminated") then
+			spawnPlayerCar(player, player.Character)
+		end
+	end
+end)
+
+selectArenaRemote.OnServerEvent:Connect(function(_player: Player, _arenaId: string)
+	-- La arena se selecciona desde la sala del Lobby antes de iniciar partida.
+end)
+
+lobbyActionRemote.OnServerEvent:Connect(function(player: Player, action: any, payload: any)
+	if typeof(action) ~= "string" then
+		return
+	end
+	local data = if typeof(payload) == "table" then payload else {}
+
+	if action == "CreateRoom" then
+		if phaseVal.Value ~= "Lobby" then
+			matchNotificationRemote:FireClient(player, "Ya hay una partida en curso. Espera a que termine.")
+			return
+		end
+		removePlayerFromRoom(player)
+
+		local mode = sanitizeMode(data.Mode)
+		local arenaId = sanitizeArena(data.ArenaId)
+		local maxP = sanitizeMaxPlayers(data.MaxPlayers)
+		local fillBots = if typeof(data.FillBots) == "boolean" then data.FillBots else true
+		local diff = sanitizeDifficulty(data.BotDifficulty)
+		local vehicleId = sanitizeVehicle(data.VehicleId or playerSelectedVehicle[player])
+		playerSelectedVehicle[player] = vehicleId
+
+		local roomId = "room_" .. tostring(nextRoomNum)
+		nextRoomNum += 1
+
+		local newRoom: Room = {
+			Id = roomId,
+			HostUserId = player.UserId,
+			HostName = player.Name,
+			Mode = mode,
+			ArenaId = arenaId,
+			MaxPlayers = maxP,
+			FillBots = fillBots,
+			BotDifficulty = diff,
+			State = "Waiting",
+			Members = {
+				{
+					UserId = player.UserId,
+					Name = player.Name,
+					VehicleId = vehicleId,
+					Team = "Vigilantes",
+					Ready = true,
+				},
+			},
+		}
+		table.insert(rooms, newRoom)
+		broadcastRooms()
+	elseif action == "JoinRoom" then
+		local roomId = data.RoomId
+		if typeof(roomId) ~= "string" then
+			return
+		end
+		local room = findRoomById(roomId)
+		if not room or room.State ~= "Waiting" then
+			matchNotificationRemote:FireClient(player, "La sala ya no está disponible.")
+			return
+		end
+		if #room.Members >= room.MaxPlayers then
+			matchNotificationRemote:FireClient(player, "La sala está llena.")
+			return
+		end
+		removePlayerFromRoom(player)
+
+		local vehicleId = sanitizeVehicle(playerSelectedVehicle[player])
+		table.insert(room.Members, {
+			UserId = player.UserId,
+			Name = player.Name,
+			VehicleId = vehicleId,
+			Team = autoPickTeam(room),
+			Ready = false,
+		})
+		broadcastRooms()
+	elseif action == "LeaveRoom" then
+		removePlayerFromRoom(player)
+	elseif action == "UpdateRoom" then
+		local room = findPlayerRoom(player)
+		if not room or room.HostUserId ~= player.UserId or room.State ~= "Waiting" then
+			return
+		end
+		if data.Mode ~= nil then
+			room.Mode = sanitizeMode(data.Mode)
+		end
+		if data.ArenaId ~= nil then
+			room.ArenaId = sanitizeArena(data.ArenaId)
+		end
+		if data.MaxPlayers ~= nil then
+			local newMax = sanitizeMaxPlayers(data.MaxPlayers)
+			room.MaxPlayers = math.max(newMax, #room.Members)
+		end
+		if typeof(data.FillBots) == "boolean" then
+			room.FillBots = data.FillBots
+		end
+		if data.BotDifficulty ~= nil then
+			room.BotDifficulty = sanitizeDifficulty(data.BotDifficulty)
+		end
+		broadcastRooms()
+	elseif action == "SetVehicle" then
+		local vehicleId = sanitizeVehicle(data.VehicleId)
+		playerSelectedVehicle[player] = vehicleId
+		local room, member = findPlayerRoom(player)
+		if room and member then
+			member.VehicleId = vehicleId
+			broadcastRooms()
+		end
+	elseif action == "SetTeam" then
+		local room, member = findPlayerRoom(player)
+		if not room or not member or room.State ~= "Waiting" then
+			return
+		end
+		if data.Team == "Vigilantes" or data.Team == "Coyotes" then
+			member.Team = data.Team
+			broadcastRooms()
+		end
+	elseif action == "ToggleReady" then
+		local room, member = findPlayerRoom(player)
+		if not room or not member or room.State ~= "Waiting" then
+			return
+		end
+		member.Ready = not member.Ready
+		broadcastRooms()
+	elseif action == "StartMatch" then
+		if phaseVal.Value ~= "Lobby" then
+			matchNotificationRemote:FireClient(player, "Ya hay una partida activa.")
+			return
+		end
+		local room = findPlayerRoom(player)
+		if not room or room.HostUserId ~= player.UserId or room.State ~= "Waiting" then
+			return
+		end
+		if #room.Members < Config.LOBBY.MIN_PLAYERS and not room.FillBots then
+			matchNotificationRemote:FireClient(player, "Activa los Bots o espera a otro jugador (mín. 2).")
+			return
+		end
+		if room.Mode == "TeamDeathmatch" and not room.FillBots then
+			local vig, coy = countTeamMembers(room)
+			if vig == 0 or coy == 0 then
+				-- Auto-balancear si todos quedaron en un solo equipo y no hay bots
+				for i, m in ipairs(room.Members) do
+					m.Team = if i % 2 == 1 then "Vigilantes" else "Coyotes"
+				end
+				broadcastRooms()
+			end
+		end
+		task.spawn(function()
+			runMatch(room)
+		end)
+	end
+end)
+
+Players.PlayerAdded:Connect(function(player: Player)
+	playerSelectedVehicle[player] = "Rattler"
+	player:SetAttribute("Eliminated", false)
+	player:SetAttribute("Team", "")
+
+	local leaderstats = Instance.new("Folder")
+	leaderstats.Name = "leaderstats"
+	leaderstats.Parent = player
+
+	local kills = Instance.new("IntValue")
+	kills.Name = "Eliminaciones"
+	kills.Value = 0
+	kills.Parent = leaderstats
+
+	local deaths = Instance.new("IntValue")
+	deaths.Name = "Muertes"
+	deaths.Value = 0
+	deaths.Parent = leaderstats
+
+	local damageDealt = Instance.new("IntValue")
+	damageDealt.Name = "Daño"
+	damageDealt.Value = 0
+	damageDealt.Parent = leaderstats
+
+	player.CharacterAdded:Connect(function(character: Model)
+		if phaseVal.Value == "EnPartida" and gameModeVal.Value ~= "LastCarStanding" and not player:GetAttribute("Eliminated") then
+			if activeMatchRoom then
+				for _, m in ipairs(activeMatchRoom.Members) do
+					if m.UserId == player.UserId then
+						spawnPlayerCar(player, character)
+						break
+					end
+				end
 			end
 		end
 	end)
-end
+end)
+
+Players.PlayerRemoving:Connect(function(player: Player)
+	if playerCars[player] then
+		playerCars[player]:Destroy()
+		playerCars[player] = nil
+	end
+	removePlayerFromRoom(player)
+	playerSelectedVehicle[player] = nil
+	lastFlipTime[player] = nil
+end)
+
+-- Bucle de conducción para bots procedurales (cuando hay bots activos en partida)
+RunService.Heartbeat:Connect(function()
+	if #bots == 0 then
+		return
+	end
+	local now = os.clock()
+	for _, bot in ipairs(bots) do
+		local car = bot.Model
+		local chassis = car.PrimaryPart
+		if not car.Parent or not chassis then
+			continue
+		end
+
+		if chassis.CFrame.UpVector.Y < 0.2 then
+			if not bot.UpsideDownSince then
+				bot.UpsideDownSince = now
+			elseif now - bot.UpsideDownSince > 2.0 then
+				flipCar(car)
+				bot.UpsideDownSince = nil
+			end
+		else
+			bot.UpsideDownSince = nil
+		end
+
+		local rayParams = RaycastParams.new()
+		rayParams.FilterType = Enum.RaycastFilterType.Exclude
+		rayParams.FilterDescendantsInstances = { car }
+
+		local origin = chassis.Position + Vector3.new(0, 0.5, 0)
+		local forward = chassis.CFrame.LookVector
+		local hit = Workspace:Raycast(origin, forward * 28, rayParams)
+
+		if hit then
+			if hit.Distance < 10 and now > bot.ReverseUntil then
+				bot.ReverseUntil = now + 1.1
+				bot.SteerDir = -bot.SteerDir
+			end
+			applyWheelControl(car, if now < bot.ReverseUntil then -1 else 0.7, bot.SteerDir, bot.WheelSpeed)
+		elseif now < bot.ReverseUntil then
+			applyWheelControl(car, -0.9, -bot.SteerDir, bot.WheelSpeed)
+		else
+			if now > bot.NextDecision then
+				bot.NextDecision = now + math.random(2, 5)
+				local choices = { -0.6, 0, 0.6 }
+				bot.SteerDir = choices[math.random(1, #choices)]
+			end
+			applyWheelControl(car, 1, bot.SteerDir, bot.WheelSpeed)
+		end
+	end
+end)

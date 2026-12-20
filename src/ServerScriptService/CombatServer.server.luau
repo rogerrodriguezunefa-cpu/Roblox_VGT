@@ -91,11 +91,36 @@ local function updateBotHealthGui(car: Model, health: number, maxHealth: number)
 	end
 end
 
+local function isTeamMode(): boolean
+	local matchState = ReplicatedStorage:FindFirstChild("MatchState")
+	local modeVal = matchState and matchState:FindFirstChild("GameMode") :: StringValue?
+	return modeVal ~= nil and modeVal.Value == "TeamDeathmatch"
+end
+
+local function areSameTeam(carA: Model?, carB: Model?): boolean
+	if not isTeamMode() or not carA or not carB then
+		return false
+	end
+	local teamA = carA:GetAttribute("Team")
+	local teamB = carB:GetAttribute("Team")
+	return typeof(teamA) == "string" and teamA ~= "" and teamA == teamB
+end
+
+local function isFriendlyPlayer(attacker: Player?, targetCar: Model): boolean
+	if not isTeamMode() or not attacker then
+		return false
+	end
+	local atkTeam = attacker:GetAttribute("Team")
+	local tgtTeam = targetCar:GetAttribute("Team")
+	return typeof(atkTeam) == "string" and atkTeam ~= "" and atkTeam == tgtTeam
+end
+
 local function destroyVehicle(car: Model)
-	if car:GetAttribute("Destroyed") then
+	if car:GetAttribute("Destroyed") or car:GetAttribute("IsDestroyed") then
 		return
 	end
 	car:SetAttribute("Destroyed", true)
+	car:SetAttribute("IsDestroyed", true)
 
 	-- Actualizar marcador (leaderstats) y Kill Feed
 	local victimName = (car:GetAttribute("OwnerName") :: string?) or car.Name
@@ -174,7 +199,10 @@ local function destroyVehicle(car: Model)
 end
 
 local function applyDamage(targetCar: Model, amount: number, attackerPlayer: Player?)
-	if targetCar:GetAttribute("Destroyed") then
+	if targetCar:GetAttribute("Destroyed") or targetCar:GetAttribute("IsDestroyed") then
+		return
+	end
+	if isFriendlyPlayer(attackerPlayer, targetCar) then
 		return
 	end
 	local currentHealth = (targetCar:GetAttribute("Health") :: number?) or Config.VEHICLE.MAX_HEALTH
@@ -184,6 +212,10 @@ local function applyDamage(targetCar: Model, amount: number, attackerPlayer: Pla
 
 	if attackerPlayer then
 		targetCar:SetAttribute("LastAttacker", attackerPlayer.Name)
+		local atkTeam = attackerPlayer:GetAttribute("Team")
+		if typeof(atkTeam) == "string" and atkTeam ~= "" then
+			targetCar:SetAttribute("LastAttackerTeam", atkTeam)
+		end
 		local ownerName = targetCar:GetAttribute("OwnerName") :: string?
 		if actualDamage > 0 and ownerName ~= attackerPlayer.Name then
 			local ls = attackerPlayer:FindFirstChild("leaderstats")
@@ -213,7 +245,7 @@ local function validateLockedTarget(shooterCar: Model, candidate: any): Model?
 	if typeof(candidate) ~= "Instance" or not candidate:IsA("Model") then
 		return nil
 	end
-	if candidate == shooterCar or not candidate:GetAttribute("IsVehicle") or candidate:GetAttribute("Destroyed") then
+	if candidate == shooterCar or not candidate:GetAttribute("IsVehicle") or candidate:GetAttribute("Destroyed") or areSameTeam(shooterCar, candidate) then
 		return nil
 	end
 	local sChassis = shooterCar.PrimaryPart
@@ -349,7 +381,7 @@ local function explodeAt(pos: Vector3, radius: number, damage: number, ignoreCar
 	if vehiclesFolder then
 		for _, car in ipairs(vehiclesFolder:GetChildren()) do
 			if car:IsA("Model") and car:GetAttribute("IsVehicle") and not car:GetAttribute("Destroyed") then
-				if car ~= ignoreCar and car.PrimaryPart then
+				if car ~= ignoreCar and car.PrimaryPart and not areSameTeam(ignoreCar, car) and not isFriendlyPlayer(attackerPlayer, car) then
 					local offset = car.PrimaryPart.Position - pos
 					local dist = offset.Magnitude
 					if dist <= radius + 4 then
@@ -385,7 +417,7 @@ local function findNearestEnemy(shooterCar: Model, origin: Vector3, forward: Vec
 	local bestScore = math.huge
 
 	for _, car in ipairs(vehiclesFolder:GetChildren()) do
-		if car:IsA("Model") and car ~= shooterCar and car:GetAttribute("IsVehicle") and not car:GetAttribute("Destroyed") then
+		if car:IsA("Model") and car ~= shooterCar and car:GetAttribute("IsVehicle") and not car:GetAttribute("Destroyed") and not areSameTeam(shooterCar, car) then
 			local chassis = car.PrimaryPart
 			if chassis then
 				local toTarget = chassis.Position - origin
@@ -565,7 +597,7 @@ local function dropMineAt(shooterCar: Model, attackerPlayer: Player, sideOffset:
 			local vehiclesFolder = Workspace:FindFirstChild("ActiveVehicles")
 			if vehiclesFolder then
 				for _, car in ipairs(vehiclesFolder:GetChildren()) do
-					if car:IsA("Model") and car ~= shooterCar and car:GetAttribute("IsVehicle") and not car:GetAttribute("Destroyed") then
+					if car:IsA("Model") and car ~= shooterCar and car:GetAttribute("IsVehicle") and not car:GetAttribute("Destroyed") and not areSameTeam(shooterCar, car) then
 						if car.PrimaryPart and (car.PrimaryPart.Position - minePos).Magnitude <= cfg.Radius then
 							explodeAt(minePos, 15, cfg.Damage, nil, attackerPlayer)
 							mine:Destroy()
