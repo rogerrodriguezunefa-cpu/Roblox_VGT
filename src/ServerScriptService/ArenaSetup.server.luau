@@ -243,10 +243,88 @@ local function makeOvalDisc(props: {
 	return p
 end
 
-local function createWaterPond(pos: Vector3, size: Vector3, isFrozen: boolean, parent: Instance, isDamWater: boolean?): { WaterZone }
+local WATER_PALETTES: { [string]: {
+	BankColor: Color3,
+	BankMat: Enum.Material,
+	ShallowColor: Color3,
+	DeepColor: Color3,
+	SurfColor: Color3,
+	SurfMat: Enum.Material,
+	RockColor: Color3,
+	SurfTransparency: number,
+	Reflectance: number,
+	HasBushes: boolean,
+	WaterTopY: number,
+} } = {
+	desert = {
+		BankColor = Color3.fromRGB(116, 92, 62), BankMat = Enum.Material.Mud,
+		ShallowColor = Color3.fromRGB(52, 118, 134), DeepColor = Color3.fromRGB(14, 58, 86),
+		SurfColor = Color3.fromRGB(38, 146, 208), SurfMat = Enum.Material.Glass,
+		RockColor = Color3.fromRGB(122, 104, 82), SurfTransparency = 0.44, Reflectance = 0.38, HasBushes = true, WaterTopY = 1.35,
+	},
+	canyon = {
+		BankColor = Color3.fromRGB(138, 72, 48), BankMat = Enum.Material.Sandstone,
+		ShallowColor = Color3.fromRGB(48, 126, 124), DeepColor = Color3.fromRGB(14, 62, 74),
+		SurfColor = Color3.fromRGB(34, 152, 178), SurfMat = Enum.Material.Glass,
+		RockColor = Color3.fromRGB(152, 78, 52), SurfTransparency = 0.42, Reflectance = 0.40, HasBushes = true, WaterTopY = 1.35,
+	},
+	snow = {
+		BankColor = Color3.fromRGB(185, 208, 226), BankMat = Enum.Material.Snow,
+		ShallowColor = Color3.fromRGB(152, 208, 236), DeepColor = Color3.fromRGB(110, 172, 212),
+		SurfColor = Color3.fromRGB(178, 228, 248), SurfMat = Enum.Material.Ice,
+		RockColor = Color3.fromRGB(108, 118, 130), SurfTransparency = 0.12, Reflectance = 0.28, HasBushes = false, WaterTopY = 0.28,
+	},
+	farm = {
+		BankColor = Color3.fromRGB(98, 106, 68), BankMat = Enum.Material.Ground,
+		ShallowColor = Color3.fromRGB(64, 124, 98), DeepColor = Color3.fromRGB(22, 68, 62),
+		SurfColor = Color3.fromRGB(46, 148, 156), SurfMat = Enum.Material.Glass,
+		RockColor = Color3.fromRGB(112, 110, 98), SurfTransparency = 0.44, Reflectance = 0.36, HasBushes = true, WaterTopY = 1.35,
+	},
+	airfield = {
+		BankColor = Color3.fromRGB(106, 102, 92), BankMat = Enum.Material.Concrete,
+		ShallowColor = Color3.fromRGB(78, 98, 86), DeepColor = Color3.fromRGB(32, 48, 44),
+		SurfColor = Color3.fromRGB(62, 112, 118), SurfMat = Enum.Material.Glass,
+		RockColor = Color3.fromRGB(98, 94, 86), SurfTransparency = 0.42, Reflectance = 0.32, HasBushes = false, WaterTopY = 1.25,
+	},
+	industrial = {
+		BankColor = Color3.fromRGB(74, 72, 68), BankMat = Enum.Material.Concrete,
+		ShallowColor = Color3.fromRGB(38, 52, 54), DeepColor = Color3.fromRGB(16, 24, 28),
+		SurfColor = Color3.fromRGB(32, 72, 82), SurfMat = Enum.Material.Glass,
+		RockColor = Color3.fromRGB(64, 64, 68), SurfTransparency = 0.34, Reflectance = 0.52, HasBushes = false, WaterTopY = 1.35,
+	},
+	city = {
+		BankColor = Color3.fromRGB(205, 208, 214), BankMat = Enum.Material.Marble,
+		ShallowColor = Color3.fromRGB(26, 98, 158), DeepColor = Color3.fromRGB(12, 42, 92),
+		SurfColor = Color3.fromRGB(58, 205, 255), SurfMat = Enum.Material.Glass,
+		RockColor = Color3.fromRGB(185, 190, 200), SurfTransparency = 0.36, Reflectance = 0.55, HasBushes = false, WaterTopY = 1.25,
+	},
+	dam = {
+		BankColor = Color3.fromRGB(98, 102, 108), BankMat = Enum.Material.Concrete,
+		ShallowColor = Color3.fromRGB(48, 108, 134), DeepColor = Color3.fromRGB(16, 52, 82),
+		SurfColor = Color3.fromRGB(36, 132, 192), SurfMat = Enum.Material.Glass,
+		RockColor = Color3.fromRGB(96, 100, 106), SurfTransparency = 0.42, Reflectance = 0.40, HasBushes = false, WaterTopY = 1.55,
+	},
+	factory = {
+		BankColor = Color3.fromRGB(124, 114, 96), BankMat = Enum.Material.Ground,
+		ShallowColor = Color3.fromRGB(92, 122, 112), DeepColor = Color3.fromRGB(38, 66, 68),
+		SurfColor = Color3.fromRGB(68, 138, 152), SurfMat = Enum.Material.Glass,
+		RockColor = Color3.fromRGB(118, 112, 98), SurfTransparency = 0.44, Reflectance = 0.34, HasBushes = false, WaterTopY = 1.30,
+	},
+	military = {
+		BankColor = Color3.fromRGB(62, 68, 72), BankMat = Enum.Material.Concrete,
+		ShallowColor = Color3.fromRGB(28, 118, 98), DeepColor = Color3.fromRGB(12, 58, 52),
+		SurfColor = Color3.fromRGB(46, 224, 178), SurfMat = Enum.Material.Glass,
+		RockColor = Color3.fromRGB(58, 64, 70), SurfTransparency = 0.36, Reflectance = 0.48, HasBushes = false, WaterTopY = 1.35,
+	},
+}
+
+local function createWaterPond(pos: Vector3, size: Vector3, isFrozen: boolean, parent: Instance, isDamWater: boolean?, biomeStyle: string?): { WaterZone }
 	local pondModel = Instance.new("Model")
 	pondModel.Name = if isDamWater then "DamWaterBasin" else "ArenaPond"
 	pondModel.Parent = parent
+
+	local styleKey = biomeStyle or (if isFrozen then "snow" elseif isDamWater then "dam" else "desert")
+	local pal = WATER_PALETTES[styleKey] or WATER_PALETTES.desert
 
 	local sizeX = size.X
 	local sizeZ = size.Z
@@ -255,21 +333,9 @@ local function createWaterPond(pos: Vector3, size: Vector3, isFrozen: boolean, p
 	local maxR = math.max(halfX, halfZ)
 	local zones: { WaterZone } = { { X = pos.X, Z = pos.Z, R = maxR + 14 } }
 
-	local bankColor = if isFrozen
-		then Color3.fromRGB(185, 208, 226)
-		elseif isDamWater then Color3.fromRGB(98, 102, 108)
-		else Color3.fromRGB(116, 92, 62)
-	local bankMat = if isFrozen
-		then Enum.Material.Snow
-		elseif isDamWater then Enum.Material.Concrete
-		else Enum.Material.Mud
-	local shallowColor = if isFrozen then Color3.fromRGB(152, 208, 236) else Color3.fromRGB(52, 118, 134)
-	local deepColor = if isFrozen then Color3.fromRGB(110, 172, 212) else Color3.fromRGB(14, 58, 86)
-	local surfColor = if isFrozen then Color3.fromRGB(178, 228, 248) else Color3.fromRGB(38, 146, 208)
-	local surfMat = if isFrozen then Enum.Material.Ice else Enum.Material.Glass
-	local waterTopY = if isFrozen then 0.28 elseif isDamWater then 1.55 else 1.35
+	local waterTopY = pal.WaterTopY
 
-	-- 1. Orilla húmeda / borde de concreto ovalado sin costuras
+	-- 1. Orilla húmeda / borde del bioma ovalado sin costuras
 	makeOvalDisc({
 		Name = "PondBank",
 		SizeX = sizeX + 24,
@@ -277,8 +343,8 @@ local function createWaterPond(pos: Vector3, size: Vector3, isFrozen: boolean, p
 		Thickness = 0.22,
 		Y = 0.08,
 		Pos = pos,
-		Color = bankColor,
-		Material = bankMat,
+		Color = pal.BankColor,
+		Material = pal.BankMat,
 		CanCollide = false,
 		Parent = pondModel,
 	})
@@ -291,7 +357,7 @@ local function createWaterPond(pos: Vector3, size: Vector3, isFrozen: boolean, p
 		Thickness = 0.2,
 		Y = 0.14,
 		Pos = pos,
-		Color = shallowColor,
+		Color = pal.ShallowColor,
 		Material = Enum.Material.SmoothPlastic,
 		CanCollide = false,
 		Parent = pondModel,
@@ -305,7 +371,7 @@ local function createWaterPond(pos: Vector3, size: Vector3, isFrozen: boolean, p
 		Thickness = 0.2,
 		Y = 0.20,
 		Pos = pos,
-		Color = deepColor,
+		Color = pal.DeepColor,
 		Material = Enum.Material.SmoothPlastic,
 		CanCollide = false,
 		Parent = pondModel,
@@ -319,10 +385,10 @@ local function createWaterPond(pos: Vector3, size: Vector3, isFrozen: boolean, p
 		Thickness = if isFrozen then 0.22 else waterTopY - 0.18,
 		Y = if isFrozen then 0.28 else 0.18 + (waterTopY - 0.18) * 0.5,
 		Pos = pos,
-		Color = surfColor,
-		Material = surfMat,
-		Transparency = if isFrozen then 0.12 else 0.44,
-		Reflectance = if isFrozen then 0.28 else 0.38,
+		Color = pal.SurfColor,
+		Material = pal.SurfMat,
+		Transparency = pal.SurfTransparency,
+		Reflectance = pal.Reflectance,
 		CanCollide = isFrozen,
 		Parent = pondModel,
 	})
@@ -339,8 +405,7 @@ local function createWaterPond(pos: Vector3, size: Vector3, isFrozen: boolean, p
 	end
 
 	-- 5. Rocas de ribera y vegetación alrededor del contorno elíptico exterior
-	local rockColor = if isFrozen then Color3.fromRGB(108, 118, 130) elseif isDamWater then Color3.fromRGB(96, 100, 106) else Color3.fromRGB(122, 104, 82)
-	local rimCount = if isDamWater then 14 else 10
+	local rimCount = if isDamWater then 14 elseif styleKey == "city" then 0 else 10
 	for r = 1, rimCount do
 		local ang = (r / rimCount) * math.pi * 2 + 0.25
 		local rx = pos.X + math.cos(ang) * (halfX + 8)
@@ -352,12 +417,12 @@ local function createWaterPond(pos: Vector3, size: Vector3, isFrozen: boolean, p
 			Name = "ShoreRock_" .. r,
 			Size = Vector3.new(sx, sy, sz),
 			CFrame = CFrame.new(rx, sy * 0.36, rz) * CFrame.Angles(0, ang * 1.7, math.rad((r % 3) * 6 - 6)),
-			Color = rockColor,
+			Color = pal.RockColor,
 			Material = Enum.Material.Rock,
 			CanCollide = false,
 			Parent = pondModel,
 		})
-		if not isFrozen and not isDamWater and r % 2 == 0 then
+		if pal.HasBushes and r % 2 == 0 then
 			local bush = createBlock({
 				Name = "ShoreBush_" .. r,
 				Size = Vector3.new(5.5, 2.8, 5.5),
@@ -629,7 +694,7 @@ arenaBuilders.ValleyFarms = function(arena)
 	ArenaProps.BuildRedBarn(arena, CFrame.new(-195, 0, -185) * CFrame.Angles(0, math.rad(20), 0))
 	ArenaProps.BuildRedBarn(arena, CFrame.new(240, 0, 210) * CFrame.Angles(0, math.rad(-160), 0))
 
-	local waterZones = createWaterPond(Vector3.new(260, 0, -230), Vector3.new(170, 0.35, 130), false, arena)
+	local waterZones = createWaterPond(Vector3.new(260, 0, -230), Vector3.new(170, 0.35, 130), false, arena, false, "farm")
 	createRamp("HayRamp1", Vector3.new(30, 8, 36), CFrame.new(0, 4, -120), Color3.fromRGB(218, 188, 72), arena, Enum.Material.Grass)
 	createRamp("HayRamp2", Vector3.new(30, 8, 36), CFrame.new(0, 4, 120) * CFrame.Angles(0, math.pi, 0), Color3.fromRGB(218, 188, 72), arena, Enum.Material.Grass)
 
@@ -676,12 +741,15 @@ arenaBuilders.AircraftGraveyard = function(arena)
 	-- Torre de control
 	ArenaProps.BuildRadarTower(arena, Vector3.new(-30, 0, -340))
 
+	-- Cuenca de drenaje árida del aeródromo (estilo bioma airfield)
+	local waterZones = createWaterPond(Vector3.new(-260, 0, -90), Vector3.new(140, 0.35, 105), false, arena, false, "airfield")
+
 	for i = 1, 14 do
 		local ang = (i / 14) * math.pi * 2
 		local r = 310 + (i % 3) * 135
 		local cx = math.cos(ang) * r
 		local cz = math.sin(ang) * r
-		if math.abs(cx) >= 28 and math.abs(cz) >= 28 then
+		if math.abs(cx) >= 28 and math.abs(cz) >= 28 and not isNearWater(waterZones, cx, cz, 26) then
 			ArenaProps.BuildSaguaroCactus(arena, Vector3.new(cx, 0, cz))
 		end
 	end
@@ -717,12 +785,15 @@ arenaBuilders.Canyonlands = function(arena)
 		CollectionService:AddTag(exitPad, "TeleporterExit")
 	end
 
+	-- Oasis turquesa de cañón rojo (estilo bioma canyon)
+	local waterZones = createWaterPond(Vector3.new(260, 0, 240), Vector3.new(140, 0.35, 105), false, arena, false, "canyon")
+
 	for i = 1, 22 do
 		local ang = (i / 22) * math.pi * 2
 		local r = 300 + (i % 4) * 125
 		local cx = math.cos(ang) * r
 		local cz = math.sin(ang) * r
-		if math.abs(cx) >= 28 and math.abs(cz) >= 28 then
+		if math.abs(cx) >= 28 and math.abs(cz) >= 28 and not isNearWater(waterZones, cx, cz, 26) then
 			ArenaProps.BuildSaguaroCactus(arena, Vector3.new(cx, 0, cz))
 		end
 	end
@@ -745,6 +816,9 @@ arenaBuilders.OilFields = function(arena)
 		createExplosiveBarrel(pos + Vector3.new(-22, 2.2, 16), arena, 1.5, Color3.fromRGB(235, 120, 30))
 	end
 
+	-- Fosa industrial oscura de enfriamiento/petróleo (estilo bioma industrial)
+	createWaterPond(Vector3.new(300, 0, -300), Vector3.new(135, 0.35, 100), false, arena, false, "industrial")
+
 	createRamp("OilRampN", Vector3.new(30, 9, 40), CFrame.new(0, 4.5, -150), Color3.fromRGB(95, 98, 105), arena, Enum.Material.DiamondPlate)
 	createRamp("OilRampS", Vector3.new(30, 9, 40), CFrame.new(0, 4.5, 150) * CFrame.Angles(0, math.pi, 0), Color3.fromRGB(95, 98, 105), arena, Enum.Material.DiamondPlate)
 end
@@ -765,11 +839,8 @@ arenaBuilders.CasinoCity = function(arena)
 		ArenaProps.BuildCasinoHotel(arena, h.CF, h.Color, h.Title)
 	end
 
-	-- Fuente central iluminada
-	local fountainBase = createBlock({ Name = "FountainBase", Size = Vector3.new(3.5, 42, 42), CFrame = CFrame.new(0, 1.75, 0) * CFrame.Angles(0, 0, math.rad(90)), Color = Color3.fromRGB(190, 196, 205), Material = Enum.Material.Marble, Parent = arena })
-	fountainBase.Shape = Enum.PartType.Cylinder
-	local fountainWater = createBlock({ Name = "FountainWater", Size = Vector3.new(4.0, 36, 36), CFrame = CFrame.new(0, 2.0, 0) * CFrame.Angles(0, 0, math.rad(90)), Color = Color3.fromRGB(55, 205, 255), Material = Enum.Material.Neon, CanCollide = false, Transparency = 0.25, Parent = arena })
-	fountainWater.Shape = Enum.PartType.Cylinder
+	-- Estanque iluminado de mármol estilo Las Vegas (vadeable)
+	createWaterPond(Vector3.new(0, 0, 0), Vector3.new(72, 0.35, 72), false, arena, false, "city")
 
 	createRamp("StripRamp1", Vector3.new(28, 8, 36), CFrame.new(-110, 4, 0) * CFrame.Angles(0, math.rad(90), 0), Color3.fromRGB(68, 72, 85), arena, Enum.Material.Asphalt)
 	createRamp("StripRamp2", Vector3.new(28, 8, 36), CFrame.new(110, 4, 0) * CFrame.Angles(0, math.rad(-90), 0), Color3.fromRGB(68, 72, 85), arena, Enum.Material.Asphalt)
@@ -787,8 +858,8 @@ arenaBuilders.HooverDam = function(arena)
 		tower.Shape = Enum.PartType.Cylinder
 	end
 
-	-- Cuenca de agua electrificable (tag DamWater)
-	createWaterPond(Vector3.new(0, 0, 120), Vector3.new(460, 0.5, 240), false, arena, true)
+	-- Cuenca de agua electrificable (tag DamWater, estilo bioma dam)
+	createWaterPond(Vector3.new(0, 0, 120), Vector3.new(460, 0.5, 240), false, arena, true, "dam")
 
 	-- Interruptor / transformador destructible (tag DamSwitch + IsShootableTrigger)
 	local switch = createBlock({ Name = "DamSwitch", Size = Vector3.new(10, 16, 10), CFrame = CFrame.new(-210, 8, -90), Color = Color3.fromRGB(255, 215, 45), Material = Enum.Material.Neon, Parent = arena })
@@ -857,6 +928,8 @@ arenaBuilders.SandFactory = function(arena)
 			elevator.CFrame = CFrame.new(0, if isDown then 1.25 else 15, -69)
 		end
 	end)
+	-- Estanque de lavado de áridos (estilo bioma factory)
+	createWaterPond(Vector3.new(260, 0, 240), Vector3.new(145, 0.35, 110), false, arena, false, "factory")
 	createExplosiveBarrel(Vector3.new(-38, 20, -24), arena, 1.3)
 end
 
@@ -887,6 +960,8 @@ arenaBuilders.SecretBase = function(arena)
 			end
 		end)
 	end
+	-- Cuenca de refrigerante alienígena luminoso (estilo bioma military)
+	createWaterPond(Vector3.new(-290, 0, 90), Vector3.new(130, 0.35, 100), false, arena, false, "military")
 	createExplosiveBarrel(Vector3.new(0, 2.2, -260), arena, 1.3, Color3.fromRGB(160, 85, 255))
 	createExplosiveBarrel(Vector3.new(0, 2.2, 260), arena, 1.3, Color3.fromRGB(160, 85, 255))
 end
