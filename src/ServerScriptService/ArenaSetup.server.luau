@@ -620,8 +620,10 @@ end
 arenaBuilders.SandFactory = function(arena)
 	ArenaProps.BuildRoadNetwork(arena, "dirt", 460)
 
-	-- Plataforma elevada sobre columnas de acero
+	-- Plataforma elevada sobre columnas de acero con franjas industriales amarillas
 	createBlock({ Name = "UpperDeck", Size = Vector3.new(140, 3, 105), CFrame = CFrame.new(0, 16, 0), Color = Color3.fromRGB(122, 114, 102), Material = Enum.Material.DiamondPlate, Parent = arena })
+	createBlock({ Name = "DeckStripeN", Size = Vector3.new(140, 0.4, 2.6), CFrame = CFrame.new(0, 17.6, -51.2), Color = Color3.fromRGB(235, 185, 40), Material = Enum.Material.SmoothPlastic, CanCollide = false, Parent = arena })
+	createBlock({ Name = "DeckStripeW", Size = Vector3.new(2.6, 0.4, 105), CFrame = CFrame.new(-68.7, 17.6, 0), Color = Color3.fromRGB(235, 185, 40), Material = Enum.Material.SmoothPlastic, CanCollide = false, Parent = arena })
 	for _, px in ipairs({ -62, 62 }) do
 		for _, pz in ipairs({ -44, 44 }) do
 			createBlock({ Name = "DeckCol", Size = Vector3.new(6, 16, 6), CFrame = CFrame.new(px, 8, pz), Color = Color3.fromRGB(72, 74, 80), Material = Enum.Material.Metal, Parent = arena })
@@ -630,16 +632,36 @@ arenaBuilders.SandFactory = function(arena)
 	createRamp("ConveyorRampS", Vector3.new(34, 17.5, 72), CFrame.new(0, 8.75, 88) * CFrame.Angles(0, math.pi, 0), Color3.fromRGB(115, 110, 100), arena, Enum.Material.Metal)
 	createRamp("ConveyorRampE", Vector3.new(34, 17.5, 72), CFrame.new(105, 8.75, 0) * CFrame.Angles(0, math.rad(-90), 0), Color3.fromRGB(115, 110, 100), arena, Enum.Material.Metal)
 
-	-- Tolvas industriales
-	for i, hx in ipairs({ -210, 210 }) do
-		local hopper = createBlock({ Name = "SandHopper_" .. i, Size = Vector3.new(44, 28, 28), CFrame = CFrame.new(hx, 22, -160) * CFrame.Angles(0, 0, math.rad(90)), Color = Color3.fromRGB(162, 138, 104), Material = Enum.Material.Metal, Parent = arena })
-		hopper.Shape = Enum.PartType.Cylinder
-	end
+	-- Silos/tolvas industriales detallados de áridos
+	ArenaProps.BuildSandSilo(arena, Vector3.new(-210, 0, -160), "SAND SILO 01")
+	ArenaProps.BuildSandSilo(arena, Vector3.new(210, 0, -160), "SAND SILO 02")
 
 	local elevator = createBlock({ Name = "CargoElevator", Size = Vector3.new(34, 2.5, 34), CFrame = CFrame.new(0, 15, -69), Color = Color3.fromRGB(235, 180, 45), Material = Enum.Material.DiamondPlate, Parent = arena })
-	local post = createBlock({ Name = "ElevatorPost", Size = Vector3.new(7, 15, 7), CFrame = CFrame.new(-48, 7.5, -69), Color = Color3.fromRGB(255, 95, 45), Material = Enum.Material.Neon, Parent = arena })
+	createBlock({ Name = "ElevatorPedestal", Size = Vector3.new(7.5, 9, 7.5), CFrame = CFrame.new(-48, 4.5, -69), Color = Color3.fromRGB(68, 72, 78), Material = Enum.Material.Metal, Parent = arena })
+	createBlock({ Name = "ElevatorStripe", Size = Vector3.new(7.8, 1.4, 7.8), CFrame = CFrame.new(-48, 2.2, -69), Color = Color3.fromRGB(235, 185, 40), Material = Enum.Material.SmoothPlastic, CanCollide = false, Parent = arena })
+	local post = createBlock({ Name = "ElevatorPost", Size = Vector3.new(4.8, 4.8, 4.8), CFrame = CFrame.new(-48, 11.4, -69), Color = Color3.fromRGB(255, 95, 45), Material = Enum.Material.Neon, Parent = arena })
 	post:SetAttribute("IsShootableTrigger", true)
 	post:SetAttribute("Triggered", false)
+
+	local postGui = Instance.new("BillboardGui")
+	postGui.Name = "ElevatorHint"
+	postGui.Size = UDim2.new(0, 156, 0, 28)
+	postGui.StudsOffset = Vector3.new(0, 5.2, 0)
+	postGui.MaxDistance = 120
+	postGui.AlwaysOnTop = false
+	postGui.Adornee = post
+	postGui.Parent = post
+
+	local postLbl = Instance.new("TextLabel")
+	postLbl.Size = UDim2.fromScale(1, 1)
+	postLbl.BackgroundColor3 = Color3.fromRGB(20, 22, 28)
+	postLbl.BackgroundTransparency = 0.25
+	postLbl.Font = Enum.Font.GothamBlack
+	postLbl.TextColor3 = Color3.fromRGB(255, 185, 65)
+	postLbl.TextScaled = true
+	postLbl.Text = "ASCENSOR [DISPARAR]"
+	postLbl.Parent = postGui
+	Instance.new("UICorner", postLbl).CornerRadius = UDim.new(0, 5)
 
 	local isDown = false
 	post:GetAttributeChangedSignal("Triggered"):Connect(function()

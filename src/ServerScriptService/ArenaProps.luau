@@ -1037,4 +1037,80 @@ function ArenaProps.BuildRadarTower(parent: Instance, pos: Vector3): Model
 	return m
 end
 
+-- Silo / tolva industrial de áridos multi-pieza para Sand Factory
+function ArenaProps.BuildSandSilo(parent: Instance, pos: Vector3, title: string): Model
+	local m = Instance.new("Model")
+	m.Name = "SandSilo_" .. title:gsub("%s+", "_")
+	m.Parent = parent
+
+	local steelDark = Color3.fromRGB(64, 68, 76)
+	local steelBody = Color3.fromRGB(142, 146, 152)
+	local steelTrim = Color3.fromRGB(48, 52, 58)
+	local hazardYellow = Color3.fromRGB(235, 185, 40)
+
+	local body = makePart({
+		Name = "SiloCylinder",
+		Size = Vector3.new(28, 24, 24),
+		CFrame = CFrame.new(pos.X, 27, pos.Z) * CFrame.Angles(0, 0, math.rad(90)),
+		Color = steelBody,
+		Material = Enum.Material.Metal,
+		Shape = Enum.PartType.Cylinder,
+		Parent = m,
+	})
+	m.PrimaryPart = body
+
+	-- 4 patas de acero con zapata de concreto y franja amarilla de seguridad
+	for _, lx in ipairs({ -10, 10 }) do
+		for _, lz in ipairs({ -10, 10 }) do
+			makePart({ Name = "FootPad", Size = Vector3.new(4.8, 1.4, 4.8), CFrame = CFrame.new(pos.X + lx, 0.7, pos.Z + lz), Color = Color3.fromRGB(110, 108, 102), Material = Enum.Material.Concrete, Parent = m })
+			makePart({ Name = "LegPost", Size = Vector3.new(3.2, 14, 3.2), CFrame = CFrame.new(pos.X + lx, 7.5, pos.Z + lz), Color = steelDark, Material = Enum.Material.Metal, Parent = m })
+			makePart({ Name = "LegStripe", Size = Vector3.new(3.4, 1.8, 3.4), CFrame = CFrame.new(pos.X + lx, 4.0, pos.Z + lz), Color = hazardYellow, Material = Enum.Material.SmoothPlastic, CanCollide = false, Parent = m })
+		end
+	end
+
+	-- Vigas horizontales uniendo las patas
+	for _, bz in ipairs({ -10, 10 }) do
+		makePart({ Name = "CrossBeamX", Size = Vector3.new(23, 2.0, 2.0), CFrame = CFrame.new(pos.X, 12.5, pos.Z + bz), Color = steelDark, Material = Enum.Material.Metal, CanCollide = false, Parent = m })
+	end
+	for _, bx in ipairs({ -10, 10 }) do
+		makePart({ Name = "CrossBeamZ", Size = Vector3.new(2.0, 2.0, 23), CFrame = CFrame.new(pos.X + bx, 12.5, pos.Z), Color = steelDark, Material = Enum.Material.Metal, CanCollide = false, Parent = m })
+	end
+
+	-- Embudo/tolva inferior cónica escalonada y montículo de arena debajo
+	makePart({ Name = "HopperUpper", Size = Vector3.new(3.0, 19, 19), CFrame = CFrame.new(pos.X, 12.5, pos.Z) * CFrame.Angles(0, 0, math.rad(90)), Color = steelDark, Material = Enum.Material.Metal, Shape = Enum.PartType.Cylinder, CanCollide = false, Parent = m })
+	makePart({ Name = "HopperMid", Size = Vector3.new(3.0, 12.5, 12.5), CFrame = CFrame.new(pos.X, 10.0, pos.Z) * CFrame.Angles(0, 0, math.rad(90)), Color = steelTrim, Material = Enum.Material.Metal, Shape = Enum.PartType.Cylinder, CanCollide = false, Parent = m })
+	makePart({ Name = "HopperSpout", Size = Vector3.new(3.5, 5.2, 5.2), CFrame = CFrame.new(pos.X, 7.5, pos.Z) * CFrame.Angles(0, 0, math.rad(90)), Color = steelDark, Material = Enum.Material.Metal, Shape = Enum.PartType.Cylinder, CanCollide = false, Parent = m })
+	makePart({ Name = "SandPile", Size = Vector3.new(2.8, 13.5, 13.5), CFrame = CFrame.new(pos.X, 1.4, pos.Z) * CFrame.Angles(0, 0, math.rad(90)), Color = Color3.fromRGB(205, 172, 118), Material = Enum.Material.Sand, Shape = Enum.PartType.Cylinder, CanCollide = false, Parent = m })
+
+	-- 3 anillos metálicos de refuerzo alrededor del cilindro
+	for _, ry in ipairs({ 18, 27, 36 }) do
+		makePart({ Name = "SiloRing", Size = Vector3.new(1.4, 24.9, 24.9), CFrame = CFrame.new(pos.X, ry, pos.Z) * CFrame.Angles(0, 0, math.rad(90)), Color = steelTrim, Material = Enum.Material.Metal, Shape = Enum.PartType.Cylinder, CanCollide = false, Parent = m })
+	end
+
+	-- Cúpula superior achatada + barandilla perimetral
+	makePart({ Name = "SiloDome", Size = Vector3.new(24.5, 9, 24.5), CFrame = CFrame.new(pos.X, 42, pos.Z), Color = Color3.fromRGB(118, 122, 130), Material = Enum.Material.Metal, Shape = Enum.PartType.Ball, CanCollide = false, Parent = m })
+	makePart({ Name = "TopRailRing", Size = Vector3.new(0.6, 25.4, 25.4), CFrame = CFrame.new(pos.X, 42.6, pos.Z) * CFrame.Angles(0, 0, math.rad(90)), Color = hazardYellow, Material = Enum.Material.Metal, Shape = Enum.PartType.Cylinder, CanCollide = false, Parent = m })
+	for i = 0, 7 do
+		local ang = (i / 8) * math.pi * 2
+		makePart({ Name = "TopPost", Size = Vector3.new(0.6, 3.2, 0.6), CFrame = CFrame.new(pos.X + math.cos(ang) * 12.2, 41.6, pos.Z + math.sin(ang) * 12.2), Color = hazardYellow, Material = Enum.Material.Metal, CanCollide = false, Parent = m })
+	end
+
+	-- Escalera lateral metálica
+	for _, rx in ipairs({ -1.3, 1.3 }) do
+		makePart({ Name = "LadderRail", Size = Vector3.new(0.4, 40, 0.4), CFrame = CFrame.new(pos.X + rx, 21, pos.Z - 12.8), Color = hazardYellow, Material = Enum.Material.Metal, CanCollide = false, Parent = m })
+	end
+	for ry = 3, 39, 3.2 do
+		makePart({ Name = "LadderRung", Size = Vector3.new(2.6, 0.3, 0.3), CFrame = CFrame.new(pos.X, ry, pos.Z - 12.8), Color = steelTrim, Material = Enum.Material.Metal, CanCollide = false, Parent = m })
+	end
+
+	-- Ducto inclinado lateral de descarga
+	makePart({ Name = "DischargeChute", Size = Vector3.new(18, 3.6, 3.6), CFrame = CFrame.new(pos.X + 14.5, 22, pos.Z) * CFrame.Angles(0, 0, math.rad(-35)), Color = steelDark, Material = Enum.Material.Metal, Shape = Enum.PartType.Cylinder, CanCollide = false, Parent = m })
+
+	-- Letrero industrial frontal en el cilindro
+	local signPart = makePart({ Name = "SiloSign", Size = Vector3.new(16, 4.5, 0.6), CFrame = CFrame.new(pos.X, 27, pos.Z + 12.6) * CFrame.Angles(0, math.pi, 0), Color = Color3.fromRGB(32, 34, 38), Material = Enum.Material.Metal, CanCollide = false, Parent = m })
+	addSignGui(signPart, title, Color3.fromRGB(32, 34, 38), Color3.fromRGB(255, 205, 55), Enum.NormalId.Front)
+
+	return m
+end
+
 return ArenaProps
