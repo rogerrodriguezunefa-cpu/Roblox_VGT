@@ -200,7 +200,7 @@ end
 -- =========================================================================
 -- 2. PERÍMETRO NATURAL ORGÁNICO + BARRERA INVISIBLE SUAVE (SIN CAJA CUADRADA)
 -- =========================================================================
-function ArenaProps.BuildNaturalPerimeter(arena: Folder, biome: string, radius: number)
+function ArenaProps.BuildNaturalPerimeter(arena: Folder, biome: string, radius: number, clearRailZ: boolean?)
 	local folder = Instance.new("Folder")
 	folder.Name = "NaturalPerimeter"
 	folder.Parent = arena
@@ -359,24 +359,27 @@ function ArenaProps.BuildNaturalPerimeter(arena: Folder, biome: string, radius: 
 			local isRed = biome == "canyon"
 			local baseColor = if isRed then Color3.fromRGB(158, 78, 52) else Color3.fromRGB(156, 118, 78)
 			local topColor = if isRed then Color3.fromRGB(182, 98, 66) else Color3.fromRGB(178, 138, 92)
+			local isRailGap = clearRailZ == true and math.abs(posZ) < 65
 			makePart({
 				Name = "MesaCliff_" .. i,
 				Size = Vector3.new(w, h * 0.72, d),
-				CFrame = faceCenter * CFrame.new(0, h * 0.36 - 4, 12) * CFrame.Angles(0, math.rad(((i * 15) % 26) - 13), 0),
+				CFrame = faceCenter * CFrame.new(0, h * 0.36 - 4, if isRailGap then 65 else 12) * CFrame.Angles(0, math.rad(((i * 15) % 26) - 13), 0),
 				Color = baseColor,
 				Material = Enum.Material.Sandstone,
 				CanCollide = false,
 				Parent = folder,
 			})
-			makeWedge({
-				Name = "MesaSkirt_" .. i,
-				Size = Vector3.new(w * 0.9, h * 0.42, d * 0.55),
-				CFrame = faceCenter * CFrame.new(0, h * 0.2, -d * 0.48),
-				Color = topColor,
-				Material = Enum.Material.Rock,
-				CanCollide = false,
-				Parent = folder,
-			})
+			if not isRailGap then
+				makeWedge({
+					Name = "MesaSkirt_" .. i,
+					Size = Vector3.new(w * 0.9, h * 0.42, d * 0.55),
+					CFrame = faceCenter * CFrame.new(0, h * 0.2, -d * 0.48),
+					Color = topColor,
+					Material = Enum.Material.Rock,
+					CanCollide = false,
+					Parent = folder,
+				})
+			end
 		end
 	end
 end
@@ -747,27 +750,63 @@ function ArenaProps.BuildTrainCar(parent: Instance?, carKind: string, startPos: 
 	return m
 end
 
--- Boca de túnel ferroviario de roca y vigas de madera para ocultar entrada/salida del tren
+-- Boca de túnel ferroviario realista del Oeste con interior hueco oscuro y portal iluminado
+-- xPos es la boca frontal del túnel; facingDir = 1 apunta hacia +X (Oeste), -1 hacia -X (Este)
 function ArenaProps.BuildRailTunnel(parent: Instance, xPos: number, facingDir: number): Model
 	local m = Instance.new("Model")
 	m.Name = "RailTunnel_" .. (if facingDir > 0 then "West" else "East")
 	m.Parent = parent
 
-	local centerCF = CFrame.new(xPos, 0, 0)
-	-- Pilares laterales de roca
-	local leftWall = makePart({ Name = "TunnelWallL", Size = Vector3.new(34, 24, 16), CFrame = centerCF * CFrame.new(0, 12, -16), Color = Color3.fromRGB(118, 92, 68), Material = Enum.Material.Rock, CanCollide = false, Parent = m })
-	m.PrimaryPart = leftWall
-	makePart({ Name = "TunnelWallR", Size = Vector3.new(34, 24, 16), CFrame = centerCF * CFrame.new(0, 12, 16), Color = Color3.fromRGB(118, 92, 68), Material = Enum.Material.Rock, CanCollide = false, Parent = m })
-	-- Techo/arco de roca sobre la vía
-	makePart({ Name = "TunnelTop", Size = Vector3.new(38, 16, 48), CFrame = centerCF * CFrame.new(0, 28, 0), Color = Color3.fromRGB(132, 98, 72), Material = Enum.Material.Sandstone, CanCollide = false, Parent = m })
-	-- Marco frontal de vigas de madera
-	local frontX = xPos + facingDir * 17
-	makePart({ Name = "TimberL", Size = Vector3.new(2.2, 21, 2.2), CFrame = CFrame.new(frontX, 10.5, -8.5), Color = Color3.fromRGB(84, 54, 34), Material = Enum.Material.Wood, CanCollide = false, Parent = m })
-	makePart({ Name = "TimberR", Size = Vector3.new(2.2, 21, 2.2), CFrame = CFrame.new(frontX, 10.5, 8.5), Color = Color3.fromRGB(84, 54, 34), Material = Enum.Material.Wood, CanCollide = false, Parent = m })
-	makePart({ Name = "TimberBeam", Size = Vector3.new(2.6, 2.6, 20), CFrame = CFrame.new(frontX, 20.5, 0), Color = Color3.fromRGB(84, 54, 34), Material = Enum.Material.Wood, CanCollide = false, Parent = m })
-	-- Fondo oscuro interior del túnel para ocultar la aparición/desaparición de vagones
-	local darkX = xPos - facingDir * 10
-	makePart({ Name = "TunnelInteriorDark", Size = Vector3.new(4, 21, 18), CFrame = CFrame.new(darkX, 10.5, 0), Color = Color3.fromRGB(10, 10, 12), Material = Enum.Material.SmoothPlastic, CanCollide = false, Parent = m })
+	local dirIn = -facingDir
+	local tunnelLen = 84
+	local centerX = xPos + dirIn * (tunnelLen * 0.5)
+
+	-- Paredes laterales gruesas de roca (abertura despejada Z en [-9, 9])
+	local sideL = makePart({ Name = "TunnelSideL", Size = Vector3.new(tunnelLen, 34, 24), CFrame = CFrame.new(centerX, 17, -21), Color = Color3.fromRGB(132, 98, 72), Material = Enum.Material.Rock, CanCollide = true, Parent = m })
+	m.PrimaryPart = sideL
+	makePart({ Name = "TunnelSideR", Size = Vector3.new(tunnelLen, 34, 24), CFrame = CFrame.new(centerX, 17, 21), Color = Color3.fromRGB(132, 98, 72), Material = Enum.Material.Rock, CanCollide = true, Parent = m })
+
+	-- Techo grueso de roca / mesa sobre la abertura (Y en [20, 42])
+	makePart({ Name = "TunnelRoof", Size = Vector3.new(tunnelLen + 4, 22, 66), CFrame = CFrame.new(centerX, 31, 0), Color = Color3.fromRGB(156, 118, 78), Material = Enum.Material.Sandstone, CanCollide = true, Parent = m })
+
+	-- Muros de contención / ladera a los costados para fundirse con el perímetro sin huecos
+	for _, zSide in ipairs({ -42, 42 }) do
+		makePart({ Name = "WingWall", Size = Vector3.new(70, 42, 22), CFrame = CFrame.new(centerX + dirIn * 8, 21, zSide), Color = Color3.fromRGB(146, 108, 74), Material = Enum.Material.Sandstone, CanCollide = true, Parent = m })
+	end
+
+	-- Revestimiento interior oscuro hueco (no colisiona para que el tren entre suavemente)
+	local darkColor = Color3.fromRGB(10, 10, 12)
+	makePart({ Name = "InnerWallL", Size = Vector3.new(tunnelLen - 2, 20.5, 0.8), CFrame = CFrame.new(centerX, 10.25, -9.2), Color = darkColor, Material = Enum.Material.SmoothPlastic, CanCollide = false, Parent = m })
+	makePart({ Name = "InnerWallR", Size = Vector3.new(tunnelLen - 2, 20.5, 0.8), CFrame = CFrame.new(centerX, 10.25, 9.2), Color = darkColor, Material = Enum.Material.SmoothPlastic, CanCollide = false, Parent = m })
+	makePart({ Name = "InnerCeiling", Size = Vector3.new(tunnelLen - 2, 0.8, 19.2), CFrame = CFrame.new(centerX, 20.2, 0), Color = darkColor, Material = Enum.Material.SmoothPlastic, CanCollide = false, Parent = m })
+	makePart({ Name = "TunnelBackWall", Size = Vector3.new(2, 22, 22), CFrame = CFrame.new(xPos + dirIn * 82, 11, 0), Color = darkColor, Material = Enum.Material.SmoothPlastic, CanCollide = false, Parent = m })
+
+	-- Portal frontal de mampostería de arenisca (sobresale en xPos)
+	local archColor = Color3.fromRGB(168, 128, 88)
+	makePart({ Name = "PortalColL", Size = Vector3.new(5.5, 24, 6.0), CFrame = CFrame.new(xPos + facingDir * 1.2, 12, -12.0), Color = archColor, Material = Enum.Material.Sandstone, CanCollide = false, Parent = m })
+	makePart({ Name = "PortalColR", Size = Vector3.new(5.5, 24, 6.0), CFrame = CFrame.new(xPos + facingDir * 1.2, 12, 12.0), Color = archColor, Material = Enum.Material.Sandstone, CanCollide = false, Parent = m })
+	makePart({ Name = "PortalLintel", Size = Vector3.new(6.0, 6.5, 30.0), CFrame = CFrame.new(xPos + facingDir * 1.4, 23.25, 0), Color = archColor, Material = Enum.Material.Sandstone, CanCollide = false, Parent = m })
+
+	-- Marco frontal de vigas de madera oscura y traviesas diagonales en las esquinas
+	local woodColor = Color3.fromRGB(78, 48, 30)
+	local fx = xPos + facingDir * 3.2
+	makePart({ Name = "TimberL", Size = Vector3.new(2.2, 20.4, 2.2), CFrame = CFrame.new(fx, 10.2, -9.0), Color = woodColor, Material = Enum.Material.Wood, CanCollide = false, Parent = m })
+	makePart({ Name = "TimberR", Size = Vector3.new(2.2, 20.4, 2.2), CFrame = CFrame.new(fx, 10.2, 9.0), Color = woodColor, Material = Enum.Material.Wood, CanCollide = false, Parent = m })
+	makePart({ Name = "TimberBeam", Size = Vector3.new(2.6, 2.4, 20.8), CFrame = CFrame.new(fx, 20.4, 0), Color = woodColor, Material = Enum.Material.Wood, CanCollide = false, Parent = m })
+	makePart({ Name = "BraceL", Size = Vector3.new(1.6, 1.6, 6.2), CFrame = CFrame.new(fx, 17.5, -7.2) * CFrame.Angles(math.rad(-45), 0, 0), Color = woodColor, Material = Enum.Material.Wood, CanCollide = false, Parent = m })
+	makePart({ Name = "BraceR", Size = Vector3.new(1.6, 1.6, 6.2), CFrame = CFrame.new(fx, 17.5, 7.2) * CFrame.Angles(math.rad(45), 0, 0), Color = woodColor, Material = Enum.Material.Wood, CanCollide = false, Parent = m })
+
+	-- Dos faroles de hierro con luz ámbar cálida a los lados de la boca del túnel
+	local lx = xPos + facingDir * 4.2
+	for _, lz in ipairs({ -10.8, 10.8 }) do
+		makePart({ Name = "LanternBracket", Size = Vector3.new(1.8, 0.5, 0.5), CFrame = CFrame.new(lx - facingDir * 0.6, 14.8, lz), Color = Color3.fromRGB(36, 36, 40), Material = Enum.Material.Metal, CanCollide = false, Parent = m })
+		local lantern = makePart({ Name = "TunnelLantern", Size = Vector3.new(1.2, 1.8, 1.2), CFrame = CFrame.new(lx, 14.0, lz), Color = Color3.fromRGB(255, 195, 95), Material = Enum.Material.Neon, CanCollide = false, Parent = m })
+		local light = Instance.new("PointLight")
+		light.Color = Color3.fromRGB(255, 185, 85)
+		light.Range = 28
+		light.Brightness = 2.2
+		light.Parent = lantern
+	end
 
 	return m
 end

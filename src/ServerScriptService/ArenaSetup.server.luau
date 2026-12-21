@@ -232,12 +232,12 @@ arenaBuilders.GhostTown = function(arena, token)
 		ArenaProps.BuildWesternBuilding(arena, b.CF, b.Title, b.Color)
 	end
 
-	-- Vía ferroviaria extendida de túnel a túnel (-870 a +870)
-	createBlock({ Name = "RailBed", Size = Vector3.new(1740, 0.28, 13), CFrame = CFrame.new(0, 0.14, 0), Color = Color3.fromRGB(88, 66, 48), Material = Enum.Material.WoodPlanks, CanCollide = false, Parent = arena })
-	createBlock({ Name = "RailL", Size = Vector3.new(1740, 0.35, 0.9), CFrame = CFrame.new(0, 0.28, -4.2), Color = Color3.fromRGB(125, 128, 135), Material = Enum.Material.Metal, CanCollide = false, Parent = arena })
-	createBlock({ Name = "RailR", Size = Vector3.new(1740, 0.35, 0.9), CFrame = CFrame.new(0, 0.28, 4.2), Color = Color3.fromRGB(125, 128, 135), Material = Enum.Material.Metal, CanCollide = false, Parent = arena })
-	ArenaProps.BuildRailTunnel(arena, -860, 1)
-	ArenaProps.BuildRailTunnel(arena, 860, -1)
+	-- Vía ferroviaria extendida hasta el fondo de ambos túneles (-910 a +910)
+	createBlock({ Name = "RailBed", Size = Vector3.new(1820, 0.28, 13), CFrame = CFrame.new(0, 0.14, 0), Color = Color3.fromRGB(88, 66, 48), Material = Enum.Material.WoodPlanks, CanCollide = false, Parent = arena })
+	createBlock({ Name = "RailL", Size = Vector3.new(1820, 0.35, 0.9), CFrame = CFrame.new(0, 0.28, -4.2), Color = Color3.fromRGB(125, 128, 135), Material = Enum.Material.Metal, CanCollide = false, Parent = arena })
+	createBlock({ Name = "RailR", Size = Vector3.new(1820, 0.35, 0.9), CFrame = CFrame.new(0, 0.28, 4.2), Color = Color3.fromRGB(125, 128, 135), Material = Enum.Material.Metal, CanCollide = false, Parent = arena })
+	ArenaProps.BuildRailTunnel(arena, -812, 1)
+	ArenaProps.BuildRailTunnel(arena, 812, -1)
 
 	-- Tren de carga largo (7 unidades) que cruza cada 60s en un solo sentido y aparece/desaparece vagón por vagón
 	local trainFolder = Instance.new("Folder")
@@ -332,8 +332,8 @@ arenaBuilders.GhostTown = function(arena, token)
 		local FIRST_TRAIN_DELAY = 8
 		local TRAIN_SPEED = 115
 		local CAR_SPACING = 33
-		local MIN_VISIBLE_X = -865
-		local MAX_VISIBLE_X = 865
+		local MIN_VISIBLE_X = -872
+		local MAX_VISIBLE_X = 872
 		local END_HEAD_X = MAX_VISIBLE_X + (#trainUnits * CAR_SPACING) + 40
 
 		local t = 0
@@ -713,7 +713,7 @@ local function buildArena(arenaId: string)
 	})
 
 	local biome = getBiomeForArena(cfg.Id)
-	ArenaProps.BuildNaturalPerimeter(arena, biome, 900)
+	ArenaProps.BuildNaturalPerimeter(arena, biome, 900, cfg.Id == "GhostTown")
 	ArenaProps.BuildTerrainFeatures(arena, biome, cfg.Id == "GhostTown")
 
 	local builder = arenaBuilders[cfg.Id]
