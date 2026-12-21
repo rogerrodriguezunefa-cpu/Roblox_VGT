@@ -172,21 +172,164 @@ local function createBreakableCluster(center: Vector3, parent: Instance, color: 
 	end
 end
 
-local function createWaterPond(pos: Vector3, size: Vector3, isFrozen: boolean, parent: Instance, isDamWater: boolean?)
-	local water = createBlock({
-		Name = if isDamWater then "DamWater" else "ArenaPond",
-		Size = size,
-		CFrame = CFrame.new(pos.X, 0.16, pos.Z),
-		Color = if isFrozen then Color3.fromRGB(175, 226, 248) else Color3.fromRGB(38, 128, 198),
-		Material = if isFrozen then Enum.Material.Ice else Enum.Material.Glass,
-		CanCollide = isFrozen,
-		Transparency = if isFrozen then 0.12 else 0.32,
-		Parent = parent,
-	})
-	if isDamWater then
-		CollectionService:AddTag(water, "DamWater")
+type WaterZone = { X: number, Z: number, R: number }
+
+local function clearTerrainFromWater(arena: Instance, zones: { WaterZone })
+	local tf = arena:FindFirstChild("TerrainFeatures")
+	if not tf then
+		return
 	end
-	return water
+	for _, child in ipairs(tf:GetChildren()) do
+		if child:IsA("BasePart") then
+			local pos = child.Position
+			for _, z in ipairs(zones) do
+				local dx = pos.X - z.X
+				local dz = pos.Z - z.Z
+				if (dx * dx + dz * dz) <= (z.R + 28) * (z.R + 28) then
+					child:Destroy()
+					break
+				end
+			end
+		end
+	end
+end
+
+local function isNearWater(zones: { WaterZone }, x: number, z: number, margin: number): boolean
+	for _, wz in ipairs(zones) do
+		local dx = x - wz.X
+		local dz = z - wz.Z
+		local lim = wz.R + margin
+		if (dx * dx + dz * dz) <= lim * lim then
+			return true
+		end
+	end
+	return false
+end
+
+local function createWaterPond(pos: Vector3, size: Vector3, isFrozen: boolean, parent: Instance, isDamWater: boolean?): { WaterZone }
+	local pondModel = Instance.new("Model")
+	pondModel.Name = if isDamWater then "DamWaterBasin" else "ArenaPond"
+	pondModel.Parent = parent
+
+	local baseRadius = math.min(size.X, size.Z) * 0.5
+	local stretchX = size.X / math.max(1, math.min(size.X, size.Z))
+	local lobes: { { OX: number, OZ: number, R: number } }
+	if isDamWater then
+		lobes = {
+			{ OX = 0, OZ = 0, R = baseRadius * 0.92 },
+			{ OX = -baseRadius * 0.85 * stretchX * 0.55, OZ = -8, R = baseRadius * 0.78 },
+			{ OX = baseRadius * 0.85 * stretchX * 0.55, OZ = 10, R = baseRadius * 0.78 },
+		}
+	else
+		lobes = {
+			{ OX = 0, OZ = 0, R = baseRadius * 0.95 },
+			{ OX = -baseRadius * 0.58, OZ = baseRadius * 0.24, R = baseRadius * 0.72 },
+			{ OX = baseRadius * 0.54, OZ = -baseRadius * 0.22, R = baseRadius * 0.68 },
+		}
+	end
+
+	local bankColor = if isFrozen
+		then Color3.fromRGB(185, 208, 226)
+		elseif isDamWater then Color3.fromRGB(98, 102, 108)
+		else Color3.fromRGB(116, 92, 62)
+	local bankMat = if isFrozen
+		then Enum.Material.Snow
+		elseif isDamWater then Enum.Material.Concrete
+		else Enum.Material.Mud
+	local deepColor = if isFrozen then Color3.fromRGB(122, 182, 218) else Color3.fromRGB(16, 68, 102)
+	local surfColor = if isFrozen then Color3.fromRGB(178, 228, 248) else Color3.fromRGB(36, 138, 202)
+	local surfMat = if isFrozen then Enum.Material.Ice else Enum.Material.Glass
+
+	local zones: { WaterZone } = {}
+	for i, lobe in ipairs(lobes) do
+		local lx = pos.X + lobe.OX
+		local lz = pos.Z + lobe.OZ
+		local d = lobe.R * 2
+		table.insert(zones, { X = lx, Z = lz, R = lobe.R + 10 })
+
+		-- 1. Orilla húmeda / borde de concreto redondeado
+		local bank = createBlock({
+			Name = "PondBank_" .. i,
+			Size = Vector3.new(0.18, d + 20, d + 20),
+			CFrame = CFrame.new(lx, 0.08, lz) * CFrame.Angles(0, 0, math.rad(90)),
+			Color = bankColor,
+			Material = bankMat,
+			CanCollide = false,
+			Parent = pondModel,
+		})
+		bank.Shape = Enum.PartType.Cylinder
+
+		-- 2. Fondo profundo más oscuro (simula profundidad sin hundir el suelo)
+		local deep = createBlock({
+			Name = "PondDeep_" .. i,
+			Size = Vector3.new(0.16, d * 0.72, d * 0.72),
+			CFrame = CFrame.new(lx, 0.16, lz) * CFrame.Angles(0, 0, math.rad(90)),
+			Color = deepColor,
+			Material = Enum.Material.SmoothPlastic,
+			CanCollide = false,
+			Transparency = if isFrozen then 0.25 else 0.18,
+			Parent = pondModel,
+		})
+		deep.Shape = Enum.PartType.Cylinder
+
+		-- 3. Superficie translúcida reflectante
+		local surf = createBlock({
+			Name = if isDamWater then "DamWater" else "PondSurface_" .. i,
+			Size = Vector3.new(0.22, d, d),
+			CFrame = CFrame.new(lx, 0.26, lz) * CFrame.Angles(0, 0, math.rad(90)),
+			Color = surfColor,
+			Material = surfMat,
+			CanCollide = isFrozen,
+			Transparency = if isFrozen then 0.12 else 0.38,
+			Parent = pondModel,
+		})
+		surf.Shape = Enum.PartType.Cylinder
+		surf.Reflectance = if isFrozen then 0.28 else 0.42
+		if isDamWater then
+			CollectionService:AddTag(surf, "DamWater")
+		end
+	end
+
+	-- 4. Rocas de ribera y vegetación alrededor del perímetro exterior (nunca dentro del agua)
+	local rockColor = if isFrozen then Color3.fromRGB(108, 118, 130) elseif isDamWater then Color3.fromRGB(96, 100, 106) else Color3.fromRGB(122, 104, 82)
+	local rimCount = if isDamWater then 10 else 8
+	for r = 1, rimCount do
+		local ang = (r / rimCount) * math.pi * 2 + 0.35
+		local lobe = lobes[((r - 1) % #lobes) + 1]
+		local rx = pos.X + lobe.OX + math.cos(ang) * (lobe.R + 7)
+		local rz = pos.Z + lobe.OZ + math.sin(ang) * (lobe.R + 7)
+		if isNearWater(zones, rx, rz, -11) then
+			continue
+		end
+		local sx = 6 + (r % 3) * 3.5
+		local sy = 2.6 + (r % 2) * 1.6
+		local sz = 5.5 + ((r + 1) % 3) * 2.8
+		local boulder = createBlock({
+			Name = "ShoreRock_" .. r,
+			Size = Vector3.new(sx, sy, sz),
+			CFrame = CFrame.new(rx, sy * 0.36, rz) * CFrame.Angles(0, ang * 1.7, math.rad((r % 3) * 6 - 6)),
+			Color = rockColor,
+			Material = Enum.Material.Rock,
+			CanCollide = false,
+			Parent = pondModel,
+		})
+		if not isFrozen and not isDamWater and r % 2 == 0 then
+			local bush = createBlock({
+				Name = "ShoreBush_" .. r,
+				Size = Vector3.new(5.5, 2.8, 5.5),
+				CFrame = CFrame.new(rx + math.cos(ang + 0.4) * 5, 1.3, rz + math.sin(ang + 0.4) * 5),
+				Color = Color3.fromRGB(64, 124, 52),
+				Material = Enum.Material.Grass,
+				CanCollide = false,
+				Parent = pondModel,
+			})
+			bush.Shape = Enum.PartType.Ball
+		end
+		local _ = boulder
+	end
+
+	clearTerrainFromWater(parent, zones)
+	return zones
 end
 
 local function findVehicleModel(instance: Instance?): Model?
@@ -314,14 +457,14 @@ arenaBuilders.GhostTown = function(arena, token)
 	groundSmoke.Color = Color3.fromRGB(185, 158, 120)
 	groundSmoke.Parent = tornadoDustAtt
 
-	-- Oasis y cactus (evitando la vía del tren y la avenida N-S)
-	createWaterPond(Vector3.new(-420, 0, 260), Vector3.new(145, 0.35, 110), false, arena)
+	-- Oasis orgánico dentro del anillo vial y cactus (evitando la vía, avenida y agua)
+	local waterZones = createWaterPond(Vector3.new(-260, 0, 260), Vector3.new(128, 0.35, 108), false, arena)
 	for i = 1, 24 do
 		local ang = (i / 24) * math.pi * 2
 		local r = 240 + (i % 4) * 140
 		local cx = math.cos(ang) * r
 		local cz = math.sin(ang) * r
-		if math.abs(cz) >= 34 and math.abs(cx) >= 28 then
+		if math.abs(cz) >= 34 and math.abs(cx) >= 28 and not isNearWater(waterZones, cx, cz, 26) then
 			ArenaProps.BuildSaguaroCactus(arena, Vector3.new(cx, 0, cz))
 		end
 	end
@@ -394,7 +537,7 @@ arenaBuilders.SkiResort = function(arena)
 	ArenaProps.BuildAlpineLodge(arena, CFrame.new(-210, 0, -210) * CFrame.Angles(0, math.rad(30), 0))
 	ArenaProps.BuildAlpineLodge(arena, CFrame.new(260, 0, 240) * CFrame.Angles(0, math.rad(-145), 0))
 
-	createWaterPond(Vector3.new(-290, 0, 210), Vector3.new(175, 0.4, 130), true, arena)
+	local waterZones = createWaterPond(Vector3.new(-290, 0, 210), Vector3.new(175, 0.4, 130), true, arena)
 	createRamp("SkiJumpW", Vector3.new(36, 11, 48), CFrame.new(-90, 5.5, -80), Color3.fromRGB(238, 246, 255), arena, Enum.Material.Snow)
 	createRamp("SkiJumpE", Vector3.new(36, 11, 48), CFrame.new(90, 5.5, 80) * CFrame.Angles(0, math.pi, 0), Color3.fromRGB(238, 246, 255), arena, Enum.Material.Snow)
 	createRamp("SkiJumpN", Vector3.new(40, 12, 52), CFrame.new(10, 6, -320), Color3.fromRGB(238, 246, 255), arena, Enum.Material.Snow)
@@ -424,13 +567,13 @@ arenaBuilders.SkiResort = function(arena)
 	end
 	createBlock({ Name = "LiftCable", Size = Vector3.new(0.6, 0.6, 680), CFrame = CFrame.new(168, 32, 0), Color = Color3.fromRGB(30, 32, 36), Material = Enum.Material.Metal, CanCollide = false, Parent = arena })
 
-	-- Bosques de pinos nevados alrededor del valle (evitando ejes principales)
+	-- Bosques de pinos nevados alrededor del valle (evitando ejes principales y lago)
 	for i = 1, 26 do
 		local ang = (i / 26) * math.pi * 2
 		local r = 340 + (i % 4) * 115
 		local px = math.cos(ang) * r
 		local pz = math.sin(ang) * r
-		if math.abs(px) >= 28 and math.abs(pz) >= 28 then
+		if math.abs(px) >= 28 and math.abs(pz) >= 28 and not isNearWater(waterZones, px, pz, 26) then
 			ArenaProps.BuildRealisticPine(arena, Vector3.new(px, 0, pz), true, false)
 		end
 	end
@@ -443,7 +586,7 @@ arenaBuilders.ValleyFarms = function(arena)
 	ArenaProps.BuildRedBarn(arena, CFrame.new(-195, 0, -185) * CFrame.Angles(0, math.rad(20), 0))
 	ArenaProps.BuildRedBarn(arena, CFrame.new(240, 0, 210) * CFrame.Angles(0, math.rad(-160), 0))
 
-	createWaterPond(Vector3.new(260, 0, -230), Vector3.new(170, 0.35, 130), false, arena)
+	local waterZones = createWaterPond(Vector3.new(260, 0, -230), Vector3.new(170, 0.35, 130), false, arena)
 	createRamp("HayRamp1", Vector3.new(30, 8, 36), CFrame.new(0, 4, -120), Color3.fromRGB(218, 188, 72), arena, Enum.Material.Grass)
 	createRamp("HayRamp2", Vector3.new(30, 8, 36), CFrame.new(0, 4, 120) * CFrame.Angles(0, math.pi, 0), Color3.fromRGB(218, 188, 72), arena, Enum.Material.Grass)
 
@@ -465,7 +608,7 @@ arenaBuilders.ValleyFarms = function(arena)
 		local r = 320 + (i % 4) * 120
 		local px = math.cos(ang) * r
 		local pz = math.sin(ang) * r
-		if math.abs(px) >= 28 and math.abs(pz) >= 28 then
+		if math.abs(px) >= 28 and math.abs(pz) >= 28 and not isNearWater(waterZones, px, pz, 26) then
 			ArenaProps.BuildRealisticPine(arena, Vector3.new(px, 0, pz), false, false)
 		end
 	end
