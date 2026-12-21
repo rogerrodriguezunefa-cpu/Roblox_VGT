@@ -215,9 +215,9 @@ end
 -- ==========================================
 local arenaBuilders: { [string]: (arena: Folder, token: number) -> () } = {}
 
--- 1. Ghost Town (Nuevo México): Calle oeste, locomotora a vapor, tornado y oasis
+-- 1. Ghost Town (Nuevo México): Calle oeste, tren de carga con túneles, tornado y oasis
 arenaBuilders.GhostTown = function(arena, token)
-	ArenaProps.BuildRoadNetwork(arena, "dirt", 440)
+	ArenaProps.BuildRoadNetwork(arena, "dirt", 440, true)
 
 	-- Calle principal del pueblo oeste
 	local townBuildings = {
@@ -232,54 +232,158 @@ arenaBuilders.GhostTown = function(arena, token)
 		ArenaProps.BuildWesternBuilding(arena, b.CF, b.Title, b.Color)
 	end
 
-	-- Vía ferroviaria larga con durmientes y locomotora a vapor
-	createBlock({ Name = "RailBed", Size = Vector3.new(1680, 0.28, 13), CFrame = CFrame.new(0, 0.14, 0), Color = Color3.fromRGB(88, 66, 48), Material = Enum.Material.WoodPlanks, CanCollide = false, Parent = arena })
-	createBlock({ Name = "RailL", Size = Vector3.new(1680, 0.35, 0.9), CFrame = CFrame.new(0, 0.28, -4.2), Color = Color3.fromRGB(125, 128, 135), Material = Enum.Material.Metal, CanCollide = false, Parent = arena })
-	createBlock({ Name = "RailR", Size = Vector3.new(1680, 0.35, 0.9), CFrame = CFrame.new(0, 0.28, 4.2), Color = Color3.fromRGB(125, 128, 135), Material = Enum.Material.Metal, CanCollide = false, Parent = arena })
+	-- Vía ferroviaria extendida de túnel a túnel (-870 a +870)
+	createBlock({ Name = "RailBed", Size = Vector3.new(1740, 0.28, 13), CFrame = CFrame.new(0, 0.14, 0), Color = Color3.fromRGB(88, 66, 48), Material = Enum.Material.WoodPlanks, CanCollide = false, Parent = arena })
+	createBlock({ Name = "RailL", Size = Vector3.new(1740, 0.35, 0.9), CFrame = CFrame.new(0, 0.28, -4.2), Color = Color3.fromRGB(125, 128, 135), Material = Enum.Material.Metal, CanCollide = false, Parent = arena })
+	createBlock({ Name = "RailR", Size = Vector3.new(1740, 0.35, 0.9), CFrame = CFrame.new(0, 0.28, 4.2), Color = Color3.fromRGB(125, 128, 135), Material = Enum.Material.Metal, CanCollide = false, Parent = arena })
+	ArenaProps.BuildRailTunnel(arena, -860, 1)
+	ArenaProps.BuildRailTunnel(arena, 860, -1)
 
-	local loco = ArenaProps.BuildSteamLocomotive(arena, Vector3.new(-260, 4.2, 0))
-	local trainHitCd: { [Model]: number } = {}
-	if loco.PrimaryPart then
-		loco.PrimaryPart.Touched:Connect(function(hit: BasePart)
-			local car = findVehicleModel(hit)
-			local dmg = ServerScriptService:FindFirstChild("DamageVehicleEvent") :: BindableEvent?
-			if car and car.PrimaryPart and not car:GetAttribute("Destroyed") then
-				local now = os.clock()
-				if not trainHitCd[car] or now - trainHitCd[car] > 1.8 then
-					trainHitCd[car] = now
-					car.PrimaryPart:ApplyImpulse(Vector3.new(0, 4500, 6500))
-					if dmg then
-						dmg:Fire(car, 28)
-					end
-				end
-			end
-		end)
+	-- Tren de carga largo (7 unidades) que cruza cada 60s en un solo sentido y aparece/desaparece vagón por vagón
+	local trainFolder = Instance.new("Folder")
+	trainFolder.Name = "TrainCars"
+	trainFolder.Parent = arena
+
+	local trainKinds = { "Tender", "BoxcarRed", "Flatcar", "Tanker", "BoxcarGreen", "Caboose" }
+	local trainUnits: { Model } = {}
+	table.insert(trainUnits, ArenaProps.BuildSteamLocomotive(arena, Vector3.new(-920, 4.2, 0)))
+	trainUnits[1].Parent = nil
+	for _, kind in ipairs(trainKinds) do
+		local carModel = ArenaProps.BuildTrainCar(nil, kind, Vector3.new(-920, 4.2, 0))
+		table.insert(trainUnits, carModel)
 	end
 
-	-- Tornado móvil (ArenaEventsHandler usa tag "TornadoZone")
-	local tornado = createBlock({ Name = "TornadoZone", Size = Vector3.new(26, 75, 26), CFrame = CFrame.new(240, 37, 240), Color = Color3.fromRGB(198, 174, 140), Material = Enum.Material.Sand, CanCollide = false, Transparency = 0.55, Parent = arena })
+	local trainHitCd: { [Model]: number } = {}
+	for _, unit in ipairs(trainUnits) do
+		if unit.PrimaryPart then
+			unit.PrimaryPart.Touched:Connect(function(hit: BasePart)
+				local car = findVehicleModel(hit)
+				local dmg = ServerScriptService:FindFirstChild("DamageVehicleEvent") :: BindableEvent?
+				if car and car.PrimaryPart and not car:GetAttribute("Destroyed") then
+					local now = os.clock()
+					if not trainHitCd[car] or now - trainHitCd[car] > 1.8 then
+						trainHitCd[car] = now
+						car.PrimaryPart:ApplyImpulse(Vector3.new(0, 4500, 6500))
+						if dmg then
+							dmg:Fire(car, 28)
+						end
+					end
+				end
+			end)
+		end
+	end
+
+	-- Tornado móvil (volumen invisible para física + partículas de polvo pegadas al suelo)
+	local tornado = createBlock({ Name = "TornadoZone", Size = Vector3.new(64, 24, 24), CFrame = CFrame.new(240, 32, 240) * CFrame.Angles(0, 0, math.rad(90)), Color = Color3.fromRGB(198, 174, 140), Material = Enum.Material.Sand, CanCollide = false, Transparency = 1, Parent = arena })
 	tornado.Shape = Enum.PartType.Cylinder
 	CollectionService:AddTag(tornado, "TornadoZone")
 
-	-- Oasis y cactus
+	local tornadoDustAtt = Instance.new("Attachment")
+	tornadoDustAtt.Name = "DustBase"
+	tornadoDustAtt.Position = Vector3.new(-29, 0, 0) -- Base del cilindro rotado 90° en Z (Y = 3 aprox.)
+	tornadoDustAtt.Parent = tornado
+
+	local dustEmitter = Instance.new("ParticleEmitter")
+	dustEmitter.Name = "TornadoDust"
+	dustEmitter.Color = ColorSequence.new(Color3.fromRGB(205, 178, 138), Color3.fromRGB(165, 136, 98))
+	dustEmitter.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 6),
+		NumberSequenceKeypoint.new(0.5, 13),
+		NumberSequenceKeypoint.new(1, 22),
+	})
+	dustEmitter.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.45),
+		NumberSequenceKeypoint.new(0.6, 0.65),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	dustEmitter.Lifetime = NumberRange.new(1.4, 2.4)
+	dustEmitter.Rate = 45
+	dustEmitter.Speed = NumberRange.new(18, 28)
+	dustEmitter.EmissionDirection = Enum.NormalId.Right -- Apunta hacia +Y al estar rotado 90° en Z
+	dustEmitter.SpreadAngle = Vector2.new(22, 22)
+	dustEmitter.RotSpeed = NumberRange.new(-180, 180)
+	dustEmitter.Rotation = NumberRange.new(0, 360)
+	dustEmitter.Parent = tornadoDustAtt
+
+	local groundSmoke = Instance.new("Smoke")
+	groundSmoke.Size = 14
+	groundSmoke.RiseVelocity = 16
+	groundSmoke.Opacity = 0.28
+	groundSmoke.Color = Color3.fromRGB(185, 158, 120)
+	groundSmoke.Parent = tornadoDustAtt
+
+	-- Oasis y cactus (evitando la vía del tren y la avenida N-S)
 	createWaterPond(Vector3.new(-420, 0, 260), Vector3.new(145, 0.35, 110), false, arena)
 	for i = 1, 24 do
 		local ang = (i / 24) * math.pi * 2
 		local r = 240 + (i % 4) * 140
-		ArenaProps.BuildSaguaroCactus(arena, Vector3.new(math.cos(ang) * r, 0, math.sin(ang) * r))
+		local cx = math.cos(ang) * r
+		local cz = math.sin(ang) * r
+		if math.abs(cz) >= 34 and math.abs(cx) >= 28 then
+			ArenaProps.BuildSaguaroCactus(arena, Vector3.new(cx, 0, cz))
+		end
 	end
 
 	createExplosiveBarrel(Vector3.new(-95, 2.2, -90), arena)
 	createExplosiveBarrel(Vector3.new(95, 2.2, 90), arena)
 
 	task.spawn(function()
+		local TRAIN_INTERVAL = 60
+		local FIRST_TRAIN_DELAY = 8
+		local TRAIN_SPEED = 115
+		local CAR_SPACING = 33
+		local MIN_VISIBLE_X = -865
+		local MAX_VISIBLE_X = 865
+		local END_HEAD_X = MAX_VISIBLE_X + (#trainUnits * CAR_SPACING) + 40
+
 		local t = 0
+		local dt = 0.04
+		local nextTrainTime = FIRST_TRAIN_DELAY
+		local trainActive = false
+		local headX = MIN_VISIBLE_X - 20
+
 		while arena.Parent and arenaToken == token do
-			t += 0.04
-			local trainX = math.sin(t * 0.42) * 700
-			loco:PivotTo(CFrame.new(trainX, 4.2, 0))
-			tornado.CFrame = CFrame.new(math.cos(t * 0.38) * 320, 37, math.sin(t * 0.38) * 320 + 60) * CFrame.Angles(0, 0, math.rad(90))
-			task.wait(0.04)
+			t += dt
+
+			if not trainActive then
+				if t >= nextTrainTime then
+					trainActive = true
+					headX = MIN_VISIBLE_X - 20
+				end
+			else
+				headX += TRAIN_SPEED * dt
+				for i, unit in ipairs(trainUnits) do
+					local carX = headX - (i - 1) * CAR_SPACING
+					if carX >= MIN_VISIBLE_X and carX <= MAX_VISIBLE_X then
+						if unit.Parent ~= trainFolder then
+							unit.Parent = trainFolder
+						end
+						unit:PivotTo(CFrame.new(carX, 4.2, 0))
+					elseif unit.Parent ~= nil then
+						unit.Parent = nil
+					end
+				end
+
+				if headX >= END_HEAD_X then
+					trainActive = false
+					nextTrainTime = t + TRAIN_INTERVAL
+					for _, unit in ipairs(trainUnits) do
+						if unit.Parent ~= nil then
+							unit.Parent = nil
+						end
+					end
+				end
+			end
+
+			tornado.CFrame = CFrame.new(math.cos(t * 0.38) * 320, 32, math.sin(t * 0.38) * 320 + 60) * CFrame.Angles(0, 0, math.rad(90))
+			task.wait(dt)
+		end
+
+		-- Limpiar vagones que hayan quedado con Parent = nil al cambiar de arena
+		for _, unit in ipairs(trainUnits) do
+			if unit and unit.Parent == nil then
+				unit:Destroy()
+			end
 		end
 	end)
 end
@@ -319,11 +423,15 @@ arenaBuilders.SkiResort = function(arena)
 	end
 	createBlock({ Name = "LiftCable", Size = Vector3.new(0.6, 0.6, 680), CFrame = CFrame.new(168, 32, 0), Color = Color3.fromRGB(30, 32, 36), Material = Enum.Material.Metal, CanCollide = false, Parent = arena })
 
-	-- Bosques de pinos nevados alrededor del valle
+	-- Bosques de pinos nevados alrededor del valle (evitando ejes principales)
 	for i = 1, 26 do
 		local ang = (i / 26) * math.pi * 2
 		local r = 340 + (i % 4) * 115
-		ArenaProps.BuildRealisticPine(arena, Vector3.new(math.cos(ang) * r, 0, math.sin(ang) * r), true, false)
+		local px = math.cos(ang) * r
+		local pz = math.sin(ang) * r
+		if math.abs(px) >= 28 and math.abs(pz) >= 28 then
+			ArenaProps.BuildRealisticPine(arena, Vector3.new(px, 0, pz), true, false)
+		end
 	end
 	createExplosiveBarrel(Vector3.new(0, 2.2, 0), arena)
 end
@@ -354,7 +462,11 @@ arenaBuilders.ValleyFarms = function(arena)
 	for i = 1, 24 do
 		local ang = (i / 24) * math.pi * 2
 		local r = 320 + (i % 4) * 120
-		ArenaProps.BuildRealisticPine(arena, Vector3.new(math.cos(ang) * r, 0, math.sin(ang) * r), false, false)
+		local px = math.cos(ang) * r
+		local pz = math.sin(ang) * r
+		if math.abs(px) >= 28 and math.abs(pz) >= 28 then
+			ArenaProps.BuildRealisticPine(arena, Vector3.new(px, 0, pz), false, false)
+		end
 	end
 end
 
@@ -380,7 +492,11 @@ arenaBuilders.AircraftGraveyard = function(arena)
 	for i = 1, 14 do
 		local ang = (i / 14) * math.pi * 2
 		local r = 310 + (i % 3) * 135
-		ArenaProps.BuildSaguaroCactus(arena, Vector3.new(math.cos(ang) * r, 0, math.sin(ang) * r))
+		local cx = math.cos(ang) * r
+		local cz = math.sin(ang) * r
+		if math.abs(cx) >= 28 and math.abs(cz) >= 28 then
+			ArenaProps.BuildSaguaroCactus(arena, Vector3.new(cx, 0, cz))
+		end
 	end
 	createExplosiveBarrel(Vector3.new(-80, 2.2, 65), arena, 1.3)
 	createExplosiveBarrel(Vector3.new(80, 2.2, -65), arena, 1.3)
@@ -404,12 +520,11 @@ arenaBuilders.Canyonlands = function(arena)
 	createRamp("MesaRampE", Vector3.new(28, 16, 56), CFrame.new(155, 8, -82) * CFrame.Angles(0, math.pi, 0), Color3.fromRGB(158, 78, 52), arena, Enum.Material.Sandstone)
 
 	-- Círculo de piedra teletransportador (tag AlienTeleporter + TeleporterExit)
-	local portal = createBlock({ Name = "AlienTeleporter", Size = Vector3.new(22, 1.2, 22), CFrame = CFrame.new(0, 0.6, 210), Color = Color3.fromRGB(85, 225, 255), Material = Enum.Material.Neon, CanCollide = false, Parent = arena })
+	local portal = createBlock({ Name = "AlienTeleporter", Size = Vector3.new(1.2, 22, 22), CFrame = CFrame.new(0, 0.6, 210) * CFrame.Angles(0, 0, math.rad(90)), Color = Color3.fromRGB(85, 225, 255), Material = Enum.Material.Neon, CanCollide = false, Parent = arena })
 	portal.Shape = Enum.PartType.Cylinder
-	portal.CFrame = CFrame.new(0, 0.6, 210) * CFrame.Angles(0, 0, math.rad(90))
 	CollectionService:AddTag(portal, "AlienTeleporter")
 
-	for i, ep in ipairs({ Vector3.new(-155, 28, 0), Vector3.new(155, 28, 0), Vector3.new(0, 31, -330) }) do
+	for i, ep in ipairs({ Vector3.new(-155, 16.4, 0), Vector3.new(155, 16.4, 0), Vector3.new(0, 18.4, -330) }) do
 		local exitPad = createBlock({ Name = "TeleporterExit_" .. i, Size = Vector3.new(12, 0.8, 12), CFrame = CFrame.new(ep), Color = Color3.fromRGB(120, 255, 160), Material = Enum.Material.Neon, CanCollide = false, Transparency = 0.45, Parent = arena })
 		CollectionService:AddTag(exitPad, "TeleporterExit")
 	end
@@ -417,7 +532,11 @@ arenaBuilders.Canyonlands = function(arena)
 	for i = 1, 22 do
 		local ang = (i / 22) * math.pi * 2
 		local r = 300 + (i % 4) * 125
-		ArenaProps.BuildSaguaroCactus(arena, Vector3.new(math.cos(ang) * r, 0, math.sin(ang) * r))
+		local cx = math.cos(ang) * r
+		local cz = math.sin(ang) * r
+		if math.abs(cx) >= 28 and math.abs(cz) >= 28 then
+			ArenaProps.BuildSaguaroCactus(arena, Vector3.new(cx, 0, cz))
+		end
 	end
 	createExplosiveBarrel(Vector3.new(0, 19.5, 0), arena)
 end
@@ -595,7 +714,7 @@ local function buildArena(arenaId: string)
 
 	local biome = getBiomeForArena(cfg.Id)
 	ArenaProps.BuildNaturalPerimeter(arena, biome, 900)
-	ArenaProps.BuildTerrainFeatures(arena, biome)
+	ArenaProps.BuildTerrainFeatures(arena, biome, cfg.Id == "GhostTown")
 
 	local builder = arenaBuilders[cfg.Id]
 	if builder then

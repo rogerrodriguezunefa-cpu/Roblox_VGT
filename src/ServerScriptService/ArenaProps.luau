@@ -384,7 +384,7 @@ end
 -- =========================================================================
 -- 3. RELIEVE SUAVE (DUNAS / COLINAS CONDUCIBLES Y AFLORAMIENTOS ROCOSOS)
 -- =========================================================================
-function ArenaProps.BuildTerrainFeatures(arena: Folder, biome: string)
+function ArenaProps.BuildTerrainFeatures(arena: Folder, biome: string, clearRailZ: boolean?)
 	local folder = Instance.new("Folder")
 	folder.Name = "TerrainFeatures"
 	folder.Parent = arena
@@ -422,6 +422,9 @@ function ArenaProps.BuildTerrainFeatures(arena: Folder, biome: string)
 	}
 	if biome ~= "city" then
 		for i, m in ipairs(moundSpots) do
+			if clearRailZ and math.abs(m.Pos.Z) < 42 then
+				continue
+			end
 			local base = CFrame.new(m.Pos) * CFrame.Angles(0, math.rad(m.Yaw), 0)
 			makeWedge({
 				Name = "HillFront_" .. i,
@@ -449,6 +452,9 @@ function ArenaProps.BuildTerrainFeatures(arena: Folder, biome: string)
 			local dist = 540 + (i % 3) * 95
 			local cx = math.cos(ang) * dist
 			local cz = math.sin(ang) * dist
+			if (clearRailZ and math.abs(cz) < 42) or math.abs(cx) < 34 or math.abs(cz) < 34 then
+				continue
+			end
 			for r = 1, 3 do
 				local ox = ((i * 7 + r * 11) % 24) - 12
 				local oz = ((i * 5 + r * 13) % 24) - 12
@@ -471,7 +477,7 @@ end
 -- =========================================================================
 -- 4. RED DE CARRETERAS CIRCULAR + AVENIDAS + LÍNEAS + FAROLAS
 -- =========================================================================
-function ArenaProps.BuildRoadNetwork(arena: Folder, style: string, ringRadius: number)
+function ArenaProps.BuildRoadNetwork(arena: Folder, style: string, ringRadius: number, skipEW: boolean?)
 	local folder = Instance.new("Folder")
 	folder.Name = "RoadNetwork"
 	folder.Parent = arena
@@ -483,13 +489,17 @@ function ArenaProps.BuildRoadNetwork(arena: Folder, style: string, ringRadius: n
 
 	-- Avenidas cruzadas N-S y E-O (al ras del suelo, CanCollide = false)
 	makePart({ Name = "AveNS", Size = Vector3.new(roadWidth, 0.2, 1680), CFrame = CFrame.new(0, 0.08, 0), Color = roadColor, Material = roadMat, CanCollide = false, Parent = folder })
-	makePart({ Name = "AveEW", Size = Vector3.new(1680, 0.2, roadWidth), CFrame = CFrame.new(0, 0.09, 0), Color = roadColor, Material = roadMat, CanCollide = false, Parent = folder })
+	if not skipEW then
+		makePart({ Name = "AveEW", Size = Vector3.new(1680, 0.2, roadWidth), CFrame = CFrame.new(0, 0.09, 0), Color = roadColor, Material = roadMat, CanCollide = false, Parent = folder })
+	end
 
 	if style ~= "dirt" then
 		for d = -760, 760, 56 do
 			if math.abs(d) > 40 then
 				makePart({ Name = "DashNS", Size = Vector3.new(1.1, 0.24, 24), CFrame = CFrame.new(0, 0.11, d), Color = lineColor, Material = Enum.Material.SmoothPlastic, CanCollide = false, Parent = folder })
-				makePart({ Name = "DashEW", Size = Vector3.new(24, 0.24, 1.1), CFrame = CFrame.new(d, 0.11, 0), Color = lineColor, Material = Enum.Material.SmoothPlastic, CanCollide = false, Parent = folder })
+				if not skipEW then
+					makePart({ Name = "DashEW", Size = Vector3.new(24, 0.24, 1.1), CFrame = CFrame.new(d, 0.11, 0), Color = lineColor, Material = Enum.Material.SmoothPlastic, CanCollide = false, Parent = folder })
+				end
 			end
 		end
 	end
@@ -641,9 +651,124 @@ function ArenaProps.BuildSteamLocomotive(parent: Instance, startPos: Vector3): M
 			weldToBase(wh)
 		end
 	end
-	-- Vagón de carbón (Ténder)
-	local tender = makePart({ Name = "Tender", Size = Vector3.new(18, 7.5, 10.5), CFrame = base.CFrame * CFrame.new(-26, 3.0, 0), Color = Color3.fromRGB(48, 42, 40), Material = Enum.Material.Metal, Parent = m })
-	weldToBase(tender)
+	return m
+end
+
+-- Vagón ferroviario independiente (permite aparecer/desaparecer vagón por vagón)
+function ArenaProps.BuildTrainCar(parent: Instance?, carKind: string, startPos: Vector3): Model
+	local m = Instance.new("Model")
+	m.Name = "TrainCar_" .. carKind
+	if parent then
+		m.Parent = parent
+	end
+
+	local base = makePart({ Name = "CarFrame", Size = Vector3.new(26, 2.4, 10.5), CFrame = CFrame.new(startPos), Color = Color3.fromRGB(40, 38, 38), Material = Enum.Material.Metal, Parent = m })
+	m.PrimaryPart = base
+
+	local function weldToBase(p: BasePart)
+		p.Anchored = false
+		local w = Instance.new("WeldConstraint")
+		w.Part0 = base
+		w.Part1 = p
+		w.Parent = p
+	end
+
+	-- 4 ruedas de hierro
+	for _, wx in ipairs({ -9.5, 9.5 }) do
+		for _, wz in ipairs({ -5.3, 5.3 }) do
+			local wh = makePart({ Name = "CarWheel", Size = Vector3.new(1.1, 3.8, 3.8), CFrame = base.CFrame * CFrame.new(wx, -1.6, wz) * CFrame.Angles(0, math.rad(90), 0), Color = Color3.fromRGB(65, 65, 72), Material = Enum.Material.Metal, Shape = Enum.PartType.Cylinder, CanCollide = false, Parent = m })
+			weldToBase(wh)
+		end
+	end
+
+	-- Topes de acople en ambos extremos
+	for _, cx in ipairs({ -14, 14 }) do
+		local coupler = makePart({ Name = "Coupler", Size = Vector3.new(2.2, 1.0, 2.0), CFrame = base.CFrame * CFrame.new(cx, -0.2, 0), Color = Color3.fromRGB(52, 52, 58), Material = Enum.Material.Metal, CanCollide = false, Parent = m })
+		weldToBase(coupler)
+	end
+
+	if carKind == "Tender" then
+		local body = makePart({ Name = "TenderBody", Size = Vector3.new(23, 6.2, 10.2), CFrame = base.CFrame * CFrame.new(0, 4.1, 0), Color = Color3.fromRGB(42, 38, 36), Material = Enum.Material.Metal, Parent = m })
+		weldToBase(body)
+		local coal = makePart({ Name = "CoalPile", Size = Vector3.new(19, 2.4, 8.6), CFrame = base.CFrame * CFrame.new(0, 7.6, 0), Color = Color3.fromRGB(22, 22, 24), Material = Enum.Material.Slate, CanCollide = false, Parent = m })
+		weldToBase(coal)
+	elseif carKind == "BoxcarRed" or carKind == "BoxcarGreen" then
+		local bodyColor = if carKind == "BoxcarRed" then Color3.fromRGB(132, 46, 36) else Color3.fromRGB(48, 86, 52)
+		local body = makePart({ Name = "BoxBody", Size = Vector3.new(25, 10.0, 10.6), CFrame = base.CFrame * CFrame.new(0, 6.0, 0), Color = bodyColor, Material = Enum.Material.WoodPlanks, Parent = m })
+		weldToBase(body)
+		local roof = makePart({ Name = "BoxRoof", Size = Vector3.new(25.8, 1.0, 11.2), CFrame = base.CFrame * CFrame.new(0, 11.2, 0), Color = Color3.fromRGB(62, 58, 56), Material = Enum.Material.Metal, CanCollide = false, Parent = m })
+		weldToBase(roof)
+		for _, dz in ipairs({ -5.45, 5.45 }) do
+			local door = makePart({ Name = "SlidingDoor", Size = Vector3.new(6.8, 7.6, 0.5), CFrame = base.CFrame * CFrame.new(0, 5.6, dz), Color = Color3.fromRGB(78, 38, 30), Material = Enum.Material.Wood, CanCollide = false, Parent = m })
+			weldToBase(door)
+		end
+	elseif carKind == "Flatcar" then
+		local deck = makePart({ Name = "WoodDeck", Size = Vector3.new(25.5, 0.8, 10.6), CFrame = base.CFrame * CFrame.new(0, 1.4, 0), Color = Color3.fromRGB(118, 84, 52), Material = Enum.Material.WoodPlanks, Parent = m })
+		weldToBase(deck)
+		-- Troncos y cajas amarradas
+		for _, lz in ipairs({ -2.8, 0, 2.8 }) do
+			local log1 = makePart({ Name = "LogBottom", Size = Vector3.new(21, 2.4, 2.4), CFrame = base.CFrame * CFrame.new(-1.5, 3.0, lz), Color = Color3.fromRGB(96, 62, 36), Material = Enum.Material.Wood, Shape = Enum.PartType.Cylinder, CanCollide = false, Parent = m })
+			weldToBase(log1)
+		end
+		for _, lz in ipairs({ -1.4, 1.4 }) do
+			local log2 = makePart({ Name = "LogTop", Size = Vector3.new(21, 2.4, 2.4), CFrame = base.CFrame * CFrame.new(-1.5, 5.1, lz), Color = Color3.fromRGB(106, 70, 42), Material = Enum.Material.Wood, Shape = Enum.PartType.Cylinder, CanCollide = false, Parent = m })
+			weldToBase(log2)
+		end
+		for _, sx in ipairs({ -7, 4 }) do
+			local strap = makePart({ Name = "Strap", Size = Vector3.new(0.8, 5.0, 9.0), CFrame = base.CFrame * CFrame.new(sx, 4.0, 0), Color = Color3.fromRGB(45, 45, 48), Material = Enum.Material.Metal, CanCollide = false, Parent = m })
+			weldToBase(strap)
+		end
+	elseif carKind == "Tanker" then
+		local tank = makePart({ Name = "TankBody", Size = Vector3.new(23, 8.2, 8.2), CFrame = base.CFrame * CFrame.new(0, 5.4, 0), Color = Color3.fromRGB(145, 150, 156), Material = Enum.Material.Metal, Shape = Enum.PartType.Cylinder, Parent = m })
+		weldToBase(tank)
+		for _, bx in ipairs({ -7, 0, 7 }) do
+			local band = makePart({ Name = "TankBand", Size = Vector3.new(0.9, 8.5, 8.5), CFrame = base.CFrame * CFrame.new(bx, 5.4, 0), Color = Color3.fromRGB(48, 50, 56), Material = Enum.Material.Metal, Shape = Enum.PartType.Cylinder, CanCollide = false, Parent = m })
+			weldToBase(band)
+		end
+		local dome = makePart({ Name = "TankDome", Size = Vector3.new(2.2, 3.6, 3.6), CFrame = base.CFrame * CFrame.new(0, 9.8, 0) * CFrame.Angles(0, 0, math.rad(90)), Color = Color3.fromRGB(122, 126, 132), Material = Enum.Material.Metal, Shape = Enum.PartType.Cylinder, CanCollide = false, Parent = m })
+		weldToBase(dome)
+	elseif carKind == "Caboose" then
+		local body = makePart({ Name = "CabooseBody", Size = Vector3.new(22, 9.0, 10.4), CFrame = base.CFrame * CFrame.new(0, 5.5, 0), Color = Color3.fromRGB(168, 36, 32), Material = Enum.Material.WoodPlanks, Parent = m })
+		weldToBase(body)
+		local roof = makePart({ Name = "CabooseRoof", Size = Vector3.new(25.2, 1.0, 11.2), CFrame = base.CFrame * CFrame.new(0, 10.4, 0), Color = Color3.fromRGB(52, 46, 44), Material = Enum.Material.Metal, CanCollide = false, Parent = m })
+		weldToBase(roof)
+		local cupola = makePart({ Name = "Cupola", Size = Vector3.new(7.5, 4.0, 7.5), CFrame = base.CFrame * CFrame.new(0, 12.6, 0), Color = Color3.fromRGB(152, 34, 30), Material = Enum.Material.WoodPlanks, CanCollide = false, Parent = m })
+		weldToBase(cupola)
+		local cupolaRoof = makePart({ Name = "CupolaRoof", Size = Vector3.new(8.6, 0.9, 8.6), CFrame = base.CFrame * CFrame.new(0, 14.9, 0), Color = Color3.fromRGB(48, 44, 42), Material = Enum.Material.Metal, CanCollide = false, Parent = m })
+		weldToBase(cupolaRoof)
+		for _, wz in ipairs({ -5.3, 5.3 }) do
+			local win = makePart({ Name = "CabooseWin", Size = Vector3.new(4.2, 3.0, 0.4), CFrame = base.CFrame * CFrame.new(-5.5, 6.4, wz), Color = Color3.fromRGB(255, 222, 135), Material = Enum.Material.Neon, CanCollide = false, Parent = m })
+			weldToBase(win)
+		end
+		local tailLamp = makePart({ Name = "TailLamp", Size = Vector3.new(1.2, 2.2, 2.2), CFrame = base.CFrame * CFrame.new(-12.2, 5.2, 0), Color = Color3.fromRGB(255, 40, 40), Material = Enum.Material.Neon, Shape = Enum.PartType.Cylinder, CanCollide = false, Parent = m })
+		weldToBase(tailLamp)
+	end
+
+	return m
+end
+
+-- Boca de túnel ferroviario de roca y vigas de madera para ocultar entrada/salida del tren
+function ArenaProps.BuildRailTunnel(parent: Instance, xPos: number, facingDir: number): Model
+	local m = Instance.new("Model")
+	m.Name = "RailTunnel_" .. (if facingDir > 0 then "West" else "East")
+	m.Parent = parent
+
+	local centerCF = CFrame.new(xPos, 0, 0)
+	-- Pilares laterales de roca
+	local leftWall = makePart({ Name = "TunnelWallL", Size = Vector3.new(34, 24, 16), CFrame = centerCF * CFrame.new(0, 12, -16), Color = Color3.fromRGB(118, 92, 68), Material = Enum.Material.Rock, CanCollide = false, Parent = m })
+	m.PrimaryPart = leftWall
+	makePart({ Name = "TunnelWallR", Size = Vector3.new(34, 24, 16), CFrame = centerCF * CFrame.new(0, 12, 16), Color = Color3.fromRGB(118, 92, 68), Material = Enum.Material.Rock, CanCollide = false, Parent = m })
+	-- Techo/arco de roca sobre la vía
+	makePart({ Name = "TunnelTop", Size = Vector3.new(38, 16, 48), CFrame = centerCF * CFrame.new(0, 28, 0), Color = Color3.fromRGB(132, 98, 72), Material = Enum.Material.Sandstone, CanCollide = false, Parent = m })
+	-- Marco frontal de vigas de madera
+	local frontX = xPos + facingDir * 17
+	makePart({ Name = "TimberL", Size = Vector3.new(2.2, 21, 2.2), CFrame = CFrame.new(frontX, 10.5, -8.5), Color = Color3.fromRGB(84, 54, 34), Material = Enum.Material.Wood, CanCollide = false, Parent = m })
+	makePart({ Name = "TimberR", Size = Vector3.new(2.2, 21, 2.2), CFrame = CFrame.new(frontX, 10.5, 8.5), Color = Color3.fromRGB(84, 54, 34), Material = Enum.Material.Wood, CanCollide = false, Parent = m })
+	makePart({ Name = "TimberBeam", Size = Vector3.new(2.6, 2.6, 20), CFrame = CFrame.new(frontX, 20.5, 0), Color = Color3.fromRGB(84, 54, 34), Material = Enum.Material.Wood, CanCollide = false, Parent = m })
+	-- Fondo oscuro interior del túnel para ocultar la aparición/desaparición de vagones
+	local darkX = xPos - facingDir * 10
+	makePart({ Name = "TunnelInteriorDark", Size = Vector3.new(4, 21, 18), CFrame = CFrame.new(darkX, 10.5, 0), Color = Color3.fromRGB(10, 10, 12), Material = Enum.Material.SmoothPlastic, CanCollide = false, Parent = m })
+
 	return m
 end
 

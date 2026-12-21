@@ -1073,6 +1073,15 @@ lobbyActionRemote.OnServerEvent:Connect(function(player: Player, action: any, pa
 		task.spawn(function()
 			runMatch(room)
 		end)
+	elseif action == "InspectArena" then
+		if phaseVal.Value ~= "Lobby" then
+			return
+		end
+		local arenaId = sanitizeArena(data.ArenaId)
+		local buildEvt = ServerScriptService:FindFirstChild("BuildArenaEvent") :: BindableEvent?
+		if buildEvt then
+			buildEvt:Fire(arenaId)
+		end
 	end
 end)
 
