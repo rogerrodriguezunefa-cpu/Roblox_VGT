@@ -1074,7 +1074,7 @@ lobbyActionRemote.OnServerEvent:Connect(function(player: Player, action: any, pa
 			runMatch(room)
 		end)
 	elseif action == "InspectArena" then
-		if phaseVal.Value ~= "Lobby" then
+		if not RunService:IsStudio() or phaseVal.Value ~= "Lobby" then
 			return
 		end
 		local arenaId = sanitizeArena(data.ArenaId)
