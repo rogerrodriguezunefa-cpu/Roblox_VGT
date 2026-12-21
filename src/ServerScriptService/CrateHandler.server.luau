@@ -1,3 +1,4 @@
+local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
@@ -191,6 +192,8 @@ local function createPickup(pickupType: PickupType, position: Vector3)
 	pad:SetAttribute("PickupType", pickupType)
 	pad:SetAttribute("Available", true)
 	pad:SetAttribute("BaseY", position.Y)
+	pad:SetAttribute("OrigX", position.X)
+	pad:SetAttribute("OrigZ", position.Z)
 	pad.Parent = pickupFolder
 
 	-- Anillo luminoso en el suelo para marcar el checkpoint
@@ -308,12 +311,71 @@ for _, item in ipairs(spawnLayout) do
 	createPickup(item.Type, item.Pos)
 end
 
+local UNREACHABLE_NAME_PATTERNS = {
+	"Saucer", "DamWall", "DamRoadTop", "Roof", "Tunnel", "Tree", "Pine", "Cactus",
+	"Derrick", "Radar", "Hangar", "Airliner", "Fountain", "Hotel", "Casino",
+	"Barn", "Lodge", "Western", "RockOutcrop", "Tank", "Hopper", "Lift",
+}
+
+local function isInvalidPickupHit(hit: RaycastResult, arena: Instance, arenaId: string): boolean
+	if hit.Position.Y > 19.5 or hit.Normal.Y < 0.85 then
+		return true
+	end
+	if arenaId == "GhostTown" and math.abs(hit.Position.Z) < 22 then
+		return true
+	end
+	local current: Instance? = hit.Instance
+	while current and current ~= arena and current ~= Workspace do
+		if CollectionService:HasTag(current, "ExplosiveBarrel") or CollectionService:HasTag(current, "DestructibleStructure") then
+			return true
+		end
+		local name = current.Name
+		for _, pat in ipairs(UNREACHABLE_NAME_PATTERNS) do
+			if string.find(name, pat, 1, true) then
+				return true
+			end
+		end
+		current = current.Parent
+	end
+	return false
+end
+
+local function findSafePickupSpot(origX: number, origZ: number, arena: Instance, arenaId: string, rayParams: RaycastParams): (number, number, number)
+	local hit = Workspace:Raycast(Vector3.new(origX, 95, origZ), Vector3.new(0, -110, 0), rayParams)
+	if hit and not isInvalidPickupHit(hit, arena, arenaId) then
+		return origX, hit.Position.Y, origZ
+	end
+
+	local radii = { 28, 52, 78, 108 }
+	for _, r in ipairs(radii) do
+		for dir = 0, 7 do
+			local ang = dir * (math.pi / 4)
+			local cx = origX + math.cos(ang) * r
+			local cz = origZ + math.sin(ang) * r
+			if arenaId == "GhostTown" and math.abs(cz) < 22 then
+				continue
+			end
+			local testHit = Workspace:Raycast(Vector3.new(cx, 95, cz), Vector3.new(0, -110, 0), rayParams)
+			if testHit and not isInvalidPickupHit(testHit, arena, arenaId) then
+				return cx, testHit.Position.Y, cz
+			end
+		end
+	end
+
+	local safeZ = if arenaId == "GhostTown" and math.abs(origZ) < 22 then 48 else origZ
+	return origX, 0, safeZ
+end
+
 local function snapPickupsToGround()
 	task.wait(0.15)
 	local arena = Workspace:FindFirstChild("TestArena")
 	if not arena then
 		return
 	end
+	local matchState = ReplicatedStorage:FindFirstChild("MatchState")
+	local currentArenaVal = matchState and matchState:FindFirstChild("CurrentArena") :: StringValue?
+	local arenaId = if currentArenaVal then currentArenaVal.Value else ""
+
 	local rayParams = RaycastParams.new()
 	rayParams.FilterType = Enum.RaycastFilterType.Include
 	rayParams.FilterDescendantsInstances = { arena }
@@ -322,14 +384,19 @@ local function snapPickupsToGround()
 
 	for _, pad in ipairs(activePads) do
 		if pad.Parent then
-			local hit = Workspace:Raycast(Vector3.new(pad.Position.X, 85, pad.Position.Z), Vector3.new(0, -100, 0), rayParams)
-			local groundY = if hit then hit.Position.Y else 0
+			local origX = (pad:GetAttribute("OrigX") :: number?) or pad.Position.X
+			local origZ = (pad:GetAttribute("OrigZ") :: number?) or pad.Position.Z
+			local chosenX, groundY, chosenZ = findSafePickupSpot(origX, origZ, arena, arenaId, rayParams)
 			local newY = groundY + 4.8
 			pad:SetAttribute("BaseY", newY)
-			pad.Position = Vector3.new(pad.Position.X, newY, pad.Position.Z)
+			pad.Position = Vector3.new(chosenX, newY, chosenZ)
 			local ring = pad:FindFirstChild("BaseRing")
 			if ring and ring:IsA("BasePart") then
-				ring.CFrame = CFrame.new(pad.Position.X, groundY + 0.18, pad.Position.Z) * CFrame.Angles(0, 0, math.rad(90))
+				ring.CFrame = CFrame.new(chosenX, groundY + 0.18, chosenZ) * CFrame.Angles(0, 0, math.rad(90))
+			end
+			local visual = pad:FindFirstChild("VisualModel")
+			if visual and visual:IsA("Model") then
+				visual:PivotTo(CFrame.new(chosenX, newY, chosenZ))
 			end
 		end
 	end

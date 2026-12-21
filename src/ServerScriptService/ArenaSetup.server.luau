@@ -68,6 +68,7 @@ local function createExplosiveBarrel(pos: Vector3, parent: Instance, sizeScale: 
 	barrel.Color = color or Color3.fromRGB(215, 45, 35)
 	barrel:SetAttribute("IsExplosiveBarrel", true)
 	barrel:SetAttribute("Detonated", false)
+	CollectionService:AddTag(barrel, "ExplosiveBarrel")
 	barrel.Parent = parent
 
 	local stripe = Instance.new("Part")
@@ -433,7 +434,7 @@ arenaBuilders.SkiResort = function(arena)
 			ArenaProps.BuildRealisticPine(arena, Vector3.new(px, 0, pz), true, false)
 		end
 	end
-	createExplosiveBarrel(Vector3.new(0, 2.2, 0), arena)
+	createExplosiveBarrel(Vector3.new(38, 2.2, -32), arena)
 end
 
 -- 3. Valley Farms (California): Granja amplia con granero, silos, laguna y cercas destructibles
@@ -516,8 +517,9 @@ arenaBuilders.Canyonlands = function(arena)
 	for _, rz in ipairs({ -12.5, 12.5 }) do
 		createBlock({ Name = "BridgeRail", Size = Vector3.new(230, 2.8, 1.2), CFrame = CFrame.new(0, 18.5, rz), Color = Color3.fromRGB(98, 66, 40), Material = Enum.Material.Wood, CanCollide = false, Parent = arena })
 	end
-	createRamp("MesaRampW", Vector3.new(28, 16, 56), CFrame.new(-155, 8, 82), Color3.fromRGB(158, 78, 52), arena, Enum.Material.Sandstone)
-	createRamp("MesaRampE", Vector3.new(28, 16, 56), CFrame.new(155, 8, -82) * CFrame.Angles(0, math.pi, 0), Color3.fromRGB(158, 78, 52), arena, Enum.Material.Sandstone)
+	createRamp("MesaRampW", Vector3.new(30, 16, 64), CFrame.new(-155, 8, 86) * CFrame.Angles(0, math.pi, 0), Color3.fromRGB(158, 78, 52), arena, Enum.Material.Sandstone)
+	createRamp("MesaRampE", Vector3.new(30, 16, 64), CFrame.new(155, 8, -86), Color3.fromRGB(158, 78, 52), arena, Enum.Material.Sandstone)
+	createRamp("MesaRampN", Vector3.new(30, 18, 68), CFrame.new(0, 9, -249) * CFrame.Angles(0, math.pi, 0), Color3.fromRGB(158, 78, 52), arena, Enum.Material.Sandstone)
 
 	-- Círculo de piedra teletransportador (tag AlienTeleporter + TeleporterExit)
 	local portal = createBlock({ Name = "AlienTeleporter", Size = Vector3.new(1.2, 22, 22), CFrame = CFrame.new(0, 0.6, 210) * CFrame.Angles(0, 0, math.rad(90)), Color = Color3.fromRGB(85, 225, 255), Material = Enum.Material.Neon, CanCollide = false, Parent = arena })
@@ -538,7 +540,7 @@ arenaBuilders.Canyonlands = function(arena)
 			ArenaProps.BuildSaguaroCactus(arena, Vector3.new(cx, 0, cz))
 		end
 	end
-	createExplosiveBarrel(Vector3.new(0, 19.5, 0), arena)
+	createExplosiveBarrel(Vector3.new(42, 19.5, 0), arena)
 end
 
 -- 6. Oil Fields (Nuevo México): Refinería con torres de celosía y esferas explosivas en cadena
@@ -625,7 +627,8 @@ arenaBuilders.SandFactory = function(arena)
 			createBlock({ Name = "DeckCol", Size = Vector3.new(6, 16, 6), CFrame = CFrame.new(px, 8, pz), Color = Color3.fromRGB(72, 74, 80), Material = Enum.Material.Metal, Parent = arena })
 		end
 	end
-	createRamp("ConveyorRampS", Vector3.new(32, 16, 62), CFrame.new(0, 8, 82), Color3.fromRGB(115, 110, 100), arena, Enum.Material.Metal)
+	createRamp("ConveyorRampS", Vector3.new(34, 17.5, 72), CFrame.new(0, 8.75, 88) * CFrame.Angles(0, math.pi, 0), Color3.fromRGB(115, 110, 100), arena, Enum.Material.Metal)
+	createRamp("ConveyorRampE", Vector3.new(34, 17.5, 72), CFrame.new(105, 8.75, 0) * CFrame.Angles(0, math.rad(-90), 0), Color3.fromRGB(115, 110, 100), arena, Enum.Material.Metal)
 
 	-- Tolvas industriales
 	for i, hx in ipairs({ -210, 210 }) do
@@ -646,7 +649,7 @@ arenaBuilders.SandFactory = function(arena)
 			elevator.CFrame = CFrame.new(0, if isDown then 1.25 else 15, -69)
 		end
 	end)
-	createExplosiveBarrel(Vector3.new(0, 20, 0), arena, 1.3)
+	createExplosiveBarrel(Vector3.new(-38, 20, -24), arena, 1.3)
 end
 
 -- 10. Secret Base (Nevada - Área 51): Hangares abiertos, OVNI flotante, radares y propulsores
