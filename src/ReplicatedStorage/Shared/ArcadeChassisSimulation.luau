@@ -2,9 +2,55 @@
 -- ReplicatedStorage/Shared/ArcadeChassisSimulation.luau
 -- Simulación física compartida (Cliente para el conductor, Servidor para bots/vehículos vacíos).
 
+local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 
 local ArcadeChassisSimulation = {}
+
+local function getWaterDepthAt(pos: Vector3): number
+	for _, water in ipairs(CollectionService:GetTagged("ShallowWater")) do
+		local cx = water:GetAttribute("WaterCenterX")
+		local cz = water:GetAttribute("WaterCenterZ")
+		local rx = water:GetAttribute("WaterRX")
+		local rz = water:GetAttribute("WaterRZ")
+		local topY = water:GetAttribute("WaterTopY")
+		if typeof(cx) == "number" and typeof(cz) == "number" and typeof(rx) == "number" and typeof(rz) == "number" and typeof(topY) == "number" then
+			local nx = (pos.X - cx) / math.max(1, rx)
+			local nz = (pos.Z - cz) / math.max(1, rz)
+			if (nx * nx + nz * nz) <= 1 and pos.Y <= topY + 2.8 then
+				return math.max(0.2, topY - math.max(0, pos.Y - 2.0))
+			end
+		end
+	end
+	return 0
+end
+
+local function getOrCreateWaterSplash(chassis: BasePart): ParticleEmitter
+	local existing = chassis:FindFirstChild("WaterSplashFX")
+	if existing and existing:IsA("ParticleEmitter") then
+		return existing
+	end
+	local emitter = Instance.new("ParticleEmitter")
+	emitter.Name = "WaterSplashFX"
+	emitter.Enabled = false
+	emitter.Color = ColorSequence.new(Color3.fromRGB(220, 242, 255), Color3.fromRGB(165, 215, 245))
+	emitter.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 1.2),
+		NumberSequenceKeypoint.new(0.6, 2.8),
+		NumberSequenceKeypoint.new(1, 0.5),
+	})
+	emitter.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.25),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	emitter.Lifetime = NumberRange.new(0.45, 0.75)
+	emitter.Rate = 45
+	emitter.Speed = NumberRange.new(10, 20)
+	emitter.SpreadAngle = Vector2.new(65, 65)
+	emitter.Acceleration = Vector3.new(0, -35, 0)
+	emitter.Parent = chassis
+	return emitter
+end
 
 export type ChassisConfig = {
 	SuspensionRestLength: number,
@@ -343,6 +389,21 @@ function ArcadeChassisSimulation.Step(vehicle: Model, dt: number)
 				newYaw,
 				currentAngVel.Z * 0.9
 			)
+		end
+
+		-- Resistencia realista y salpicaduras al cruzar zonas de agua poco profunda
+		local waterDepth = getWaterDepthAt(chassis.Position)
+		local splash = chassis:FindFirstChild("WaterSplashFX") :: ParticleEmitter?
+		if waterDepth > 0 then
+			totalForce -= forwardDir * (forwardSpeed * 1.15 * chassis.AssemblyMass)
+			if not splash then
+				splash = getOrCreateWaterSplash(chassis)
+			end
+			if splash then
+				splash.Enabled = math.abs(forwardSpeed) > 8
+			end
+		elseif splash and splash.Enabled then
+			splash.Enabled = false
 		end
 
 		totalForce -= upDir * (CONFIG.Downforce * chassis.AssemblyMass)
