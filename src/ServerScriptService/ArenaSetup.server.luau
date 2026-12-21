@@ -4,6 +4,7 @@
 
 local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local ServerScriptService = game:GetService("ServerScriptService")
 local Workspace = game:GetService("Workspace")
 
@@ -338,12 +339,12 @@ arenaBuilders.GhostTown = function(arena, token)
 		local END_HEAD_X = MAX_VISIBLE_X + (#trainUnits * CAR_SPACING) + 40
 
 		local t = 0
-		local dt = 0.04
 		local nextTrainTime = FIRST_TRAIN_DELAY
 		local trainActive = false
 		local headX = MIN_VISIBLE_X - 20
 
 		while arena.Parent and arenaToken == token do
+			local dt = math.min(RunService.Heartbeat:Wait(), 0.05)
 			t += dt
 
 			if not trainActive then
@@ -377,7 +378,6 @@ arenaBuilders.GhostTown = function(arena, token)
 			end
 
 			tornado.CFrame = CFrame.new(math.cos(t * 0.38) * 320, 32, math.sin(t * 0.38) * 320 + 60) * CFrame.Angles(0, 0, math.rad(90))
-			task.wait(dt)
 		end
 
 		-- Limpiar vagones que hayan quedado con Parent = nil al cambiar de arena

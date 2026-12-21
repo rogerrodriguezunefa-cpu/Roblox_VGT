@@ -637,16 +637,18 @@ function ArenaProps.BuildSteamLocomotive(parent: Instance, startPos: Vector3): M
 	-- Quitanieves frontal (Cowcatcher)
 	local catcher = makeWedge({ Name = "Cowcatcher", Size = Vector3.new(11, 4.5, 6), CFrame = base.CFrame * CFrame.new(18, 0.2, 0) * CFrame.Angles(0, math.rad(-90), 0), Color = Color3.fromRGB(160, 45, 35), Material = Enum.Material.Metal, Parent = m })
 	weldToBase(catcher)
-	-- Faro frontal
+	-- Faro frontal (SpotLight anclado al PrimaryPart para evitar retraso visual al moverse)
 	local lamp = makePart({ Name = "Headlamp", Size = Vector3.new(1.5, 2.8, 2.8), CFrame = base.CFrame * CFrame.new(14.5, 7.5, 0), Color = Color3.fromRGB(255, 240, 180), Material = Enum.Material.Neon, Shape = Enum.PartType.Cylinder, CanCollide = false, Parent = m })
 	weldToBase(lamp)
 	local spot = Instance.new("SpotLight")
+	spot.Name = "TrainHeadlightSpot"
 	spot.Face = Enum.NormalId.Right
-	spot.Range = 90
-	spot.Brightness = 4
+	spot.Range = 60
+	spot.Brightness = 2.8
 	spot.Angle = 55
+	spot.Shadows = false
 	spot.Color = Color3.fromRGB(255, 235, 175)
-	spot.Parent = lamp
+	spot.Parent = base
 	-- 6 ruedas de hierro
 	for _, wx in ipairs({ -10, 0, 9 }) do
 		for _, wz in ipairs({ -5.6, 5.6 }) do

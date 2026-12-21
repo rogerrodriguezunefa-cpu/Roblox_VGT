@@ -252,16 +252,16 @@ function MeshVehicleAdapter.BuildFromMesh(
 			setAllDescendantsPhysics(child, false, true, nil, Enum.Material.Neon, Color3.fromRGB(255, 245, 200))
 			child.Parent = bodyModel
 			weldAllBaseParts(chassis, child)
-			local spotTarget = if child:IsA("BasePart") then child else child:FindFirstChildWhichIsA("BasePart", true)
-			if spotTarget then
-				local spot = Instance.new("SpotLight")
-				spot.Face = Enum.NormalId.Front
-				spot.Range = 55
-				spot.Brightness = 2
-				spot.Angle = 60
-				spot.Color = Color3.fromRGB(255, 245, 210)
-				spot.Parent = spotTarget
-			end
+			-- Anclar el SpotLight directamente al Chassis (PrimaryPart) para evitar retraso de interpolación del MeshPart soldado
+			local spot = Instance.new("SpotLight")
+			spot.Name = "HeadlightSpot"
+			spot.Face = Enum.NormalId.Front
+			spot.Range = 48
+			spot.Brightness = 1.9
+			spot.Angle = 60
+			spot.Shadows = false
+			spot.Color = Color3.fromRGB(255, 245, 210)
+			spot.Parent = chassis
 		elseif name == "Luces_Traseras" then
 			setAllDescendantsPhysics(child, false, true, nil, Enum.Material.Neon, Color3.fromRGB(140, 20, 20))
 			child:SetAttribute("IsBrakeLight", true)
