@@ -315,6 +315,11 @@ local UNREACHABLE_NAME_PATTERNS = {
 	"Saucer", "DamWall", "DamRoadTop", "Roof", "Tunnel", "Tree", "Pine", "Cactus",
 	"Derrick", "Radar", "Hangar", "Airliner", "Fountain", "Hotel", "Casino",
 	"Barn", "Lodge", "Western", "RockOutcrop", "Tank", "Hopper", "Lift",
+	"WaterTower", "HalfPipe", "Gondola", "Windmill", "HayBale", "Fuselage",
+	"StoneArch", "Geyser", "Pumpjack", "PipeBridge", "WelcomeArch", "Palm",
+	"Pylon", "Spillway", "Excavator", "BucketWheel", "Container", "CryoPod",
+	"Hoodoo", "Bunker", "Crystal", "Turbine", "Pipeline", "Outcrop", "Tombstone",
+	"Irrigation", "Silo",
 }
 
 local function isInvalidPickupHit(hit: RaycastResult, arena: Instance, arenaId: string): boolean

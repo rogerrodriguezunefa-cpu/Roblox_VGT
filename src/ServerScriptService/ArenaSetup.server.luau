@@ -468,11 +468,11 @@ end
 -- ==========================================
 local arenaBuilders: { [string]: (arena: Folder, token: number) -> () } = {}
 
--- 1. Ghost Town (Nuevo México): Calle oeste, tren de carga con túneles, tornado y oasis
+-- 1. Ghost Town (Nuevo México): Calle oeste, torre de agua, cementerio, tren con túneles, tornado y oasis
 arenaBuilders.GhostTown = function(arena, token)
-	ArenaProps.BuildRoadNetwork(arena, "dirt", 440, true)
+	ArenaProps.BuildRoadNetwork(arena, "dirt", 440, true, "western")
 
-	-- Calle principal del pueblo oeste
+	-- Calle principal del pueblo oeste + torre de agua destructible + cementerio fronterizo con cripta-rampa
 	local townBuildings = {
 		{ CF = CFrame.new(-145, 0, -130) * CFrame.Angles(0, math.rad(0), 0), Title = "SALOON", Color = Color3.fromRGB(152, 62, 42) },
 		{ CF = CFrame.new(145, 0, -130) * CFrame.Angles(0, math.rad(0), 0), Title = "SHERIFF", Color = Color3.fromRGB(122, 86, 52) },
@@ -484,6 +484,8 @@ arenaBuilders.GhostTown = function(arena, token)
 	for _, b in ipairs(townBuildings) do
 		ArenaProps.BuildWesternBuilding(arena, b.CF, b.Title, b.Color)
 	end
+	ArenaProps.BuildWaterTower(arena, Vector3.new(-78, 0, -250))
+	ArenaProps.BuildFrontierGraveyard(arena, Vector3.new(295, 0, -260))
 
 	-- Vía ferroviaria extendida hasta el fondo de ambos túneles (-910 a +910)
 	createBlock({ Name = "RailBed", Size = Vector3.new(1820, 0.28, 13), CFrame = CFrame.new(0, 0.14, 0), Color = Color3.fromRGB(88, 66, 48), Material = Enum.Material.WoodPlanks, CanCollide = false, Parent = arena })
@@ -640,15 +642,16 @@ arenaBuilders.GhostTown = function(arena, token)
 	end)
 end
 
--- 2. Ski Resort (Colorado): Valle alpino, cabaña, lago helado y avalancha
-arenaBuilders.SkiResort = function(arena)
+-- 2. Ski Resort (Colorado): Valle alpino, Half-Pipe de nieve, teleférico móvil, lago helado y avalancha
+arenaBuilders.SkiResort = function(arena, token)
 	ArenaProps.BuildAlpineLodge(arena, CFrame.new(-210, 0, -210) * CFrame.Angles(0, math.rad(30), 0))
 	ArenaProps.BuildAlpineLodge(arena, CFrame.new(260, 0, 240) * CFrame.Angles(0, math.rad(-145), 0))
 
 	local waterZones = createWaterPond(Vector3.new(-290, 0, 210), Vector3.new(175, 0.4, 130), true, arena)
-	createRamp("SkiJumpW", Vector3.new(36, 11, 48), CFrame.new(-90, 5.5, -80), Color3.fromRGB(238, 246, 255), arena, Enum.Material.Snow)
-	createRamp("SkiJumpE", Vector3.new(36, 11, 48), CFrame.new(90, 5.5, 80) * CFrame.Angles(0, math.pi, 0), Color3.fromRGB(238, 246, 255), arena, Enum.Material.Snow)
-	createRamp("SkiJumpN", Vector3.new(40, 12, 52), CFrame.new(10, 6, -320), Color3.fromRGB(238, 246, 255), arena, Enum.Material.Snow)
+
+	-- Half-Pipe olímpico de nieve para acrobacias y combate lateral
+	ArenaProps.BuildSkiHalfPipe(arena, CFrame.new(0, 0, 195) * CFrame.Angles(0, math.rad(12), 0))
+	createRamp("SkiJumpN", Vector3.new(44, 13, 56), CFrame.new(10, 6.5, -280), Color3.fromRGB(238, 246, 255), arena, Enum.Material.Snow)
 
 	-- 3 pinos disparables en la ladera norte que activan la avalancha (ArenaEventsHandler)
 	for _, pos in ipairs({ Vector3.new(-55, 0, -490), Vector3.new(0, 0, -510), Vector3.new(55, 0, -490) }) do
@@ -667,38 +670,74 @@ arenaBuilders.SkiResort = function(arena)
 		CollectionService:AddTag(boulder, "AvalancheBoulder")
 	end
 
-	-- Postes de telesilla con cable
+	-- Postes de teleférico con cables dobles y 2 cabinas en movimiento continuo
 	for i = -2, 2 do
 		local pz = i * 165
 		createBlock({ Name = "LiftPole_" .. i, Size = Vector3.new(2.8, 34, 2.8), CFrame = CFrame.new(175, 17, pz), Color = Color3.fromRGB(72, 76, 82), Material = Enum.Material.Metal, Parent = arena })
 		createBlock({ Name = "LiftArm_" .. i, Size = Vector3.new(18, 1.8, 1.8), CFrame = CFrame.new(175, 32, pz), Color = Color3.fromRGB(190, 52, 42), Material = Enum.Material.Metal, CanCollide = false, Parent = arena })
 	end
-	createBlock({ Name = "LiftCable", Size = Vector3.new(0.6, 0.6, 680), CFrame = CFrame.new(168, 32, 0), Color = Color3.fromRGB(30, 32, 36), Material = Enum.Material.Metal, CanCollide = false, Parent = arena })
+	createBlock({ Name = "LiftCableA", Size = Vector3.new(0.6, 0.6, 680), CFrame = CFrame.new(168, 32, 0), Color = Color3.fromRGB(30, 32, 36), Material = Enum.Material.Metal, CanCollide = false, Parent = arena })
+	createBlock({ Name = "LiftCableB", Size = Vector3.new(0.6, 0.6, 680), CFrame = CFrame.new(182, 32, 0), Color = Color3.fromRGB(30, 32, 36), Material = Enum.Material.Metal, CanCollide = false, Parent = arena })
+
+	local gondolaA = ArenaProps.BuildGondolaCabin(arena, Vector3.new(168, 21.5, -260), Color3.fromRGB(205, 45, 40))
+	local gondolaB = ArenaProps.BuildGondolaCabin(arena, Vector3.new(182, 21.5, 260), Color3.fromRGB(45, 125, 215))
 
 	-- Bosques de pinos nevados alrededor del valle (evitando ejes principales y lago)
-	for i = 1, 26 do
-		local ang = (i / 26) * math.pi * 2
-		local r = 340 + (i % 4) * 115
+	for i = 1, 22 do
+		local ang = (i / 22) * math.pi * 2
+		local r = 350 + (i % 4) * 110
 		local px = math.cos(ang) * r
 		local pz = math.sin(ang) * r
-		if math.abs(px) >= 28 and math.abs(pz) >= 28 and not isNearWater(waterZones, px, pz, 26) then
+		if math.abs(px) >= 42 and math.abs(pz) >= 34 and not isNearWater(waterZones, px, pz, 26) then
 			ArenaProps.BuildRealisticPine(arena, Vector3.new(px, 0, pz), true, false)
 		end
 	end
 	createExplosiveBarrel(Vector3.new(38, 2.2, -32), arena)
+
+	task.spawn(function()
+		local t = 0
+		while arena.Parent and arenaToken == token do
+			local dt = math.min(RunService.Heartbeat:Wait(), 0.05)
+			t += dt
+			local zPos = math.sin(t * 0.35) * 300
+			gondolaA:PivotTo(CFrame.new(168, 21.5, zPos))
+			gondolaB:PivotTo(CFrame.new(182, 21.5, -zPos))
+		end
+	end)
 end
 
--- 3. Valley Farms (California): Granja amplia con granero, silos, laguna y cercas destructibles
-arenaBuilders.ValleyFarms = function(arena)
-	ArenaProps.BuildRoadNetwork(arena, "dirt", 450)
+-- 3. Valley Farms (California): Graneros, molinos giratorios, brazo de riego móvil y pirámides de heno
+arenaBuilders.ValleyFarms = function(arena, token)
+	ArenaProps.BuildRoadNetwork(arena, "dirt", 450, false, "country")
 	ArenaProps.BuildRedBarn(arena, CFrame.new(-195, 0, -185) * CFrame.Angles(0, math.rad(20), 0))
 	ArenaProps.BuildRedBarn(arena, CFrame.new(240, 0, 210) * CFrame.Angles(0, math.rad(-160), 0))
 
 	local waterZones = createWaterPond(Vector3.new(260, 0, -230), Vector3.new(170, 0.35, 130), false, arena, false, "farm")
-	createRamp("HayRamp1", Vector3.new(30, 8, 36), CFrame.new(0, 4, -120), Color3.fromRGB(218, 188, 72), arena, Enum.Material.Grass)
-	createRamp("HayRamp2", Vector3.new(30, 8, 36), CFrame.new(0, 4, 120) * CFrame.Angles(0, math.pi, 0), Color3.fromRGB(218, 188, 72), arena, Enum.Material.Grass)
 
-	-- Pacas de heno y cercas destructibles
+	-- 2 molinos de viento agrícolas con aspas giratorias
+	local _, rotor1, hubCF1 = ArenaProps.BuildFarmWindmill(arena, Vector3.new(-265, 0, 145))
+	local _, rotor2, hubCF2 = ArenaProps.BuildFarmWindmill(arena, Vector3.new(155, 0, -295))
+
+	-- Brazo de riego pivotante giratorio en el campo central-oeste (obstáculo dinámico para esquivar)
+	local pivotCenter = Vector3.new(-140, 0, 45)
+	createBlock({ Name = "IrrigationTower", Size = Vector3.new(6, 10, 6), CFrame = CFrame.new(pivotCenter.X, 5, pivotCenter.Z), Color = Color3.fromRGB(115, 122, 130), Material = Enum.Material.Metal, Parent = arena })
+	local boomArm = createBlock({ Name = "IrrigationBoom", Size = Vector3.new(3.0, 3.0, 96), CFrame = CFrame.new(pivotCenter.X, 4.2, pivotCenter.Z - 48), Color = Color3.fromRGB(175, 182, 190), Material = Enum.Material.Metal, Parent = arena })
+	local spray = Instance.new("ParticleEmitter")
+	spray.Color = ColorSequence.new(Color3.fromRGB(210, 240, 255))
+	spray.Size = NumberSequence.new(1.4, 3.2)
+	spray.Transparency = NumberSequence.new(0.35, 1)
+	spray.Lifetime = NumberRange.new(0.5, 0.8)
+	spray.Rate = 30
+	spray.Speed = NumberRange.new(8, 14)
+	spray.EmissionDirection = Enum.NormalId.Bottom
+	spray.Parent = boomArm
+
+	-- Pirámides de pacas redondas destructibles y cercas de madera
+	ArenaProps.BuildHayBalePyramid(arena, Vector3.new(-95, 0, -95), 25)
+	ArenaProps.BuildHayBalePyramid(arena, Vector3.new(115, 0, 95), -35)
+	ArenaProps.BuildHayBalePyramid(arena, Vector3.new(65, 0, -145), 70)
+	ArenaProps.BuildHayBalePyramid(arena, Vector3.new(-175, 0, 240), -15)
+
 	for i = 1, 4 do
 		local x = -320 + i * 130
 		local fence = createBlock({ Name = "FarmFence_" .. i, Size = Vector3.new(40, 5.5, 1.8), CFrame = CFrame.new(x, 2.75, 290), Color = Color3.fromRGB(132, 94, 58), Material = Enum.Material.WoodPlanks, Parent = arena })
@@ -706,65 +745,75 @@ arenaBuilders.ValleyFarms = function(arena)
 		CollectionService:AddTag(fence, "DestructibleStructure")
 	end
 
-	createBreakableCluster(Vector3.new(-75, 0, 75), arena, Color3.fromRGB(165, 118, 68), Enum.Material.WoodPlanks)
-	createBreakableCluster(Vector3.new(85, 0, -85), arena, Color3.fromRGB(165, 118, 68), Enum.Material.WoodPlanks)
+	createBreakableCluster(Vector3.new(-65, 0, 125), arena, Color3.fromRGB(165, 118, 68), Enum.Material.WoodPlanks)
 	createExplosiveBarrel(Vector3.new(-155, 2.2, -145), arena)
 	createExplosiveBarrel(Vector3.new(185, 2.2, 165), arena)
 
-	for i = 1, 24 do
-		local ang = (i / 24) * math.pi * 2
-		local r = 320 + (i % 4) * 120
-		local px = math.cos(ang) * r
-		local pz = math.sin(ang) * r
-		if math.abs(px) >= 28 and math.abs(pz) >= 28 and not isNearWater(waterZones, px, pz, 26) then
-			ArenaProps.BuildRealisticPine(arena, Vector3.new(px, 0, pz), false, false)
+	task.spawn(function()
+		local angle = 0
+		while arena.Parent and arenaToken == token do
+			local dt = math.min(RunService.Heartbeat:Wait(), 0.05)
+			angle += dt * 1.35
+			rotor1:PivotTo(hubCF1 * CFrame.Angles(0, 0, angle))
+			rotor2:PivotTo(hubCF2 * CFrame.Angles(0, 0, -angle * 1.15))
+			local boomYaw = angle * 0.35
+			boomArm.CFrame = CFrame.new(pivotCenter.X, 4.2, pivotCenter.Z) * CFrame.Angles(0, boomYaw, 0) * CFrame.new(0, 0, -48)
 		end
-	end
+	end)
 end
 
--- 4. Aircraft Graveyard (Arizona): Pista, aviones abandonados con alas rampa y hangares abiertos
-arenaBuilders.AircraftGraveyard = function(arena)
-	ArenaProps.BuildRoadNetwork(arena, "tarmac", 460)
+-- 4. Aircraft Graveyard (Arizona): Pista real con marcas, túnel de fuselaje hueco, aviones rampa y radar giratorio
+arenaBuilders.AircraftGraveyard = function(arena, token)
+	ArenaProps.BuildRoadNetwork(arena, "tarmac", 460, false, "runway")
 	ArenaProps.BuildDriveThroughHangar(arena, CFrame.new(-260, 0, -250) * CFrame.Angles(0, math.rad(25), 0), 54, 28, 95)
 	ArenaProps.BuildDriveThroughHangar(arena, CFrame.new(280, 0, 250) * CFrame.Angles(0, math.rad(-25), 0), 54, 28, 95)
 
+	-- Fuselaje gigante hueco de avión de carga (se atraviesa manejando por dentro a toda velocidad)
+	ArenaProps.BuildHollowFuselageTunnel(arena, CFrame.new(-82, 0, -22) * CFrame.Angles(0, math.rad(22), 0))
+
 	local planes = {
-		CFrame.new(-120, 0, 140) * CFrame.Angles(0, math.rad(35), 0),
-		CFrame.new(150, 0, -140) * CFrame.Angles(0, math.rad(-140), 0),
-		CFrame.new(-350, 0, 110) * CFrame.Angles(0, math.rad(82), 0),
-		CFrame.new(360, 0, -90) * CFrame.Angles(0, math.rad(-72), 0),
+		CFrame.new(-160, 0, 175) * CFrame.Angles(0, math.rad(35), 0),
+		CFrame.new(165, 0, -145) * CFrame.Angles(0, math.rad(-140), 0),
+		CFrame.new(-355, 0, 110) * CFrame.Angles(0, math.rad(82), 0),
+		CFrame.new(355, 0, -90) * CFrame.Angles(0, math.rad(-72), 0),
 	}
 	for _, pCF in ipairs(planes) do
 		ArenaProps.BuildWreckedAirliner(arena, pCF)
 	end
 
-	-- Torre de control
-	ArenaProps.BuildRadarTower(arena, Vector3.new(-30, 0, -340))
+	-- Torre de control con plato de radar giratorio
+	local radarModel = ArenaProps.BuildRadarTower(arena, Vector3.new(-30, 0, -340))
+	local radarDish = radarModel:FindFirstChild("RadarDish") :: BasePart?
 
 	-- Cuenca de drenaje árida del aeródromo (estilo bioma airfield)
-	local waterZones = createWaterPond(Vector3.new(-260, 0, -90), Vector3.new(140, 0.35, 105), false, arena, false, "airfield")
+	createWaterPond(Vector3.new(-260, 0, -90), Vector3.new(140, 0.35, 105), false, arena, false, "airfield")
 
-	for i = 1, 14 do
-		local ang = (i / 14) * math.pi * 2
-		local r = 310 + (i % 3) * 135
-		local cx = math.cos(ang) * r
-		local cz = math.sin(ang) * r
-		if math.abs(cx) >= 28 and math.abs(cz) >= 28 and not isNearWater(waterZones, cx, cz, 26) then
-			ArenaProps.BuildSaguaroCactus(arena, Vector3.new(cx, 0, cz))
-		end
+	createExplosiveBarrel(Vector3.new(55, 2.2, 65), arena, 1.3)
+	createExplosiveBarrel(Vector3.new(85, 2.2, -65), arena, 1.3)
+	createBreakableCluster(Vector3.new(45, 0, 220), arena, Color3.fromRGB(150, 120, 80), Enum.Material.WoodPlanks)
+
+	if radarDish then
+		task.spawn(function()
+			local yaw = 0
+			while arena.Parent and arenaToken == token and radarDish.Parent do
+				local dt = math.min(RunService.Heartbeat:Wait(), 0.05)
+				yaw += dt * 1.4
+				radarDish.CFrame = CFrame.new(-30, 52, -340) * CFrame.Angles(0, yaw, 0) * CFrame.Angles(math.rad(-25), 0, 0)
+			end
+		end)
 	end
-	createExplosiveBarrel(Vector3.new(-80, 2.2, 65), arena, 1.3)
-	createExplosiveBarrel(Vector3.new(80, 2.2, -65), arena, 1.3)
-	createBreakableCluster(Vector3.new(0, 0, 240), arena, Color3.fromRGB(150, 120, 80), Enum.Material.WoodPlanks)
 end
 
--- 5. Canyonlands (Utah): Mesetas escalonadas, puente colgante y portal alienígena
-arenaBuilders.Canyonlands = function(arena)
-	ArenaProps.BuildRoadNetwork(arena, "dirt", 460)
+-- 5. Canyonlands (Utah): Mesetas escalonadas, arco natural de roca, géiseres propulsores y portal alienígena
+arenaBuilders.Canyonlands = function(arena, token)
+	ArenaProps.BuildRoadNetwork(arena, "dirt", 460, false, "canyon")
 
 	ArenaProps.BuildCanyonButte(arena, Vector3.new(-155, 0, 0), Vector3.new(95, 16, 110))
 	ArenaProps.BuildCanyonButte(arena, Vector3.new(155, 0, 0), Vector3.new(95, 16, 110))
 	ArenaProps.BuildCanyonButte(arena, Vector3.new(0, 0, -330), Vector3.new(115, 18, 95))
+
+	-- Arco monumental de piedra roja al sur (se pasa manejando por debajo)
+	ArenaProps.BuildNaturalStoneArch(arena, CFrame.new(0, 0, 335) * CFrame.Angles(0, math.rad(14), 0))
 
 	-- Puente de madera conectando las dos mesetas centrales
 	createBlock({ Name = "CanyonBridge", Size = Vector3.new(230, 2.6, 26), CFrame = CFrame.new(0, 16, 0), Color = Color3.fromRGB(142, 94, 58), Material = Enum.Material.WoodPlanks, Parent = arena })
@@ -785,24 +834,49 @@ arenaBuilders.Canyonlands = function(arena)
 		CollectionService:AddTag(exitPad, "TeleporterExit")
 	end
 
-	-- Oasis turquesa de cañón rojo (estilo bioma canyon)
-	local waterZones = createWaterPond(Vector3.new(260, 0, 240), Vector3.new(140, 0.35, 105), false, arena, false, "canyon")
-
-	for i = 1, 22 do
-		local ang = (i / 22) * math.pi * 2
-		local r = 300 + (i % 4) * 125
-		local cx = math.cos(ang) * r
-		local cz = math.sin(ang) * r
-		if math.abs(cx) >= 28 and math.abs(cz) >= 28 and not isNearWater(waterZones, cx, cz, 26) then
-			ArenaProps.BuildSaguaroCactus(arena, Vector3.new(cx, 0, cz))
-		end
+	-- 3 géiseres de vapor que entran en erupción por turnos y lanzan vehículos por los aires
+	local geysers: { { Vent: Part, Steam: ParticleEmitter, Active: boolean } } = {}
+	local geyserCooldown: { [Model]: number } = {}
+	for _, gPos in ipairs({ Vector3.new(-110, 0, 145), Vector3.new(110, 0, 145), Vector3.new(0, 0, -140) }) do
+		local vent, steam = ArenaProps.BuildSteamGeyser(arena, gPos)
+		local entry = { Vent = vent, Steam = steam, Active = false }
+		table.insert(geysers, entry)
+		vent.Touched:Connect(function(hit: BasePart)
+			if not entry.Active then
+				return
+			end
+			local car = findVehicleModel(hit)
+			if car and car.PrimaryPart then
+				local now = os.clock()
+				if not geyserCooldown[car] or now - geyserCooldown[car] > 1.5 then
+					geyserCooldown[car] = now
+					car.PrimaryPart:ApplyImpulse(Vector3.new(0, car.PrimaryPart.AssemblyMass * 68, 0))
+				end
+			end
+		end)
 	end
+
+	-- Oasis turquesa de cañón rojo (estilo bioma canyon)
+	createWaterPond(Vector3.new(260, 0, 240), Vector3.new(140, 0.35, 105), false, arena, false, "canyon")
 	createExplosiveBarrel(Vector3.new(42, 19.5, 0), arena)
+
+	task.spawn(function()
+		local cycle = 0
+		while arena.Parent and arenaToken == token do
+			cycle = (cycle % #geysers) + 1
+			for idx, g in ipairs(geysers) do
+				local erupting = (idx == cycle)
+				g.Active = erupting
+				g.Steam.Enabled = erupting
+			end
+			task.wait(3.2)
+		end
+	end)
 end
 
--- 6. Oil Fields (Nuevo México): Refinería con torres de celosía y esferas explosivas en cadena
-arenaBuilders.OilFields = function(arena)
-	ArenaProps.BuildRoadNetwork(arena, "highway", 460)
+-- 6. Oil Fields (Nuevo México): Torres petroleras, "caballitos" animados y puentes de tuberías con antorchas
+arenaBuilders.OilFields = function(arena, token)
+	ArenaProps.BuildRoadNetwork(arena, "highway", 460, false, "refinery")
 	local derrickPositions = {
 		Vector3.new(-210, 0, -210),
 		Vector3.new(210, 0, -210),
@@ -816,16 +890,41 @@ arenaBuilders.OilFields = function(arena)
 		createExplosiveBarrel(pos + Vector3.new(-22, 2.2, 16), arena, 1.5, Color3.fromRGB(235, 120, 30))
 	end
 
+	-- 4 "caballitos de petróleo" (Pumpjacks) con balancín animado
+	local pumpjacks: { { Beam: Model, Pivot: CFrame, Phase: number } } = {}
+	for idx, pCF in ipairs({
+		CFrame.new(-135, 0, 0) * CFrame.Angles(0, math.rad(90), 0),
+		CFrame.new(135, 0, 0) * CFrame.Angles(0, math.rad(-90), 0),
+		CFrame.new(0, 0, -340),
+		CFrame.new(0, 0, 340) * CFrame.Angles(0, math.pi, 0),
+	}) do
+		local _, beamModel, pivotCF = ArenaProps.BuildAnimatedPumpjack(arena, pCF)
+		table.insert(pumpjacks, { Beam = beamModel, Pivot = pivotCF, Phase = idx * 1.3 })
+	end
+
+	-- 2 puentes elevados de tuberías con antorcha de gas llameante (se pasa por debajo)
+	ArenaProps.BuildPipeBridgeWithFlare(arena, CFrame.new(0, 0, -185))
+	ArenaProps.BuildPipeBridgeWithFlare(arena, CFrame.new(0, 0, 185) * CFrame.Angles(0, math.pi, 0))
+
 	-- Fosa industrial oscura de enfriamiento/petróleo (estilo bioma industrial)
 	createWaterPond(Vector3.new(300, 0, -300), Vector3.new(135, 0.35, 100), false, arena, false, "industrial")
 
-	createRamp("OilRampN", Vector3.new(30, 9, 40), CFrame.new(0, 4.5, -150), Color3.fromRGB(95, 98, 105), arena, Enum.Material.DiamondPlate)
-	createRamp("OilRampS", Vector3.new(30, 9, 40), CFrame.new(0, 4.5, 150) * CFrame.Angles(0, math.pi, 0), Color3.fromRGB(95, 98, 105), arena, Enum.Material.DiamondPlate)
+	task.spawn(function()
+		local t = 0
+		while arena.Parent and arenaToken == token do
+			local dt = math.min(RunService.Heartbeat:Wait(), 0.05)
+			t += dt
+			for _, pj in ipairs(pumpjacks) do
+				local pitch = math.sin(t * 2.1 + pj.Phase) * math.rad(17)
+				pj.Beam:PivotTo(pj.Pivot * CFrame.Angles(pitch, 0, 0))
+			end
+		end
+	end)
 end
 
--- 7. Casino City (Nevada): Boulevard nocturno de Las Vegas con hoteles neón
-arenaBuilders.CasinoCity = function(arena)
-	ArenaProps.BuildRoadNetwork(arena, "strip", 470)
+-- 7. Casino City (Nevada): Boulevard con arcos luminosos, palmeras de neón, hoteles y ruleta giratoria
+arenaBuilders.CasinoCity = function(arena, token)
+	ArenaProps.BuildRoadNetwork(arena, "strip", 470, false, "strip")
 
 	local hotels = {
 		{ CF = CFrame.new(-240, 0, -240) * CFrame.Angles(0, math.rad(135), 0), Color = Color3.fromRGB(255, 65, 175), Title = "STARDUST" },
@@ -839,23 +938,58 @@ arenaBuilders.CasinoCity = function(arena)
 		ArenaProps.BuildCasinoHotel(arena, h.CF, h.Color, h.Title)
 	end
 
-	-- Estanque iluminado de mármol estilo Las Vegas (vadeable)
-	createWaterPond(Vector3.new(0, 0, 0), Vector3.new(72, 0.35, 72), false, arena, false, "city")
+	-- 2 arcos luminosos gigantes sobre el Strip
+	ArenaProps.BuildVegasWelcomeArch(arena, CFrame.new(0, 0, -235))
+	ArenaProps.BuildVegasWelcomeArch(arena, CFrame.new(0, 0, 235) * CFrame.Angles(0, math.pi, 0))
 
-	createRamp("StripRamp1", Vector3.new(28, 8, 36), CFrame.new(-110, 4, 0) * CFrame.Angles(0, math.rad(90), 0), Color3.fromRGB(68, 72, 85), arena, Enum.Material.Asphalt)
-	createRamp("StripRamp2", Vector3.new(28, 8, 36), CFrame.new(110, 4, 0) * CFrame.Angles(0, math.rad(-90), 0), Color3.fromRGB(68, 72, 85), arena, Enum.Material.Asphalt)
+	-- Hileras de palmeras de neón a lo largo del Boulevard
+	local neonCycle = { Color3.fromRGB(255, 65, 185), Color3.fromRGB(65, 225, 255), Color3.fromRGB(255, 210, 55) }
+	for idx, pz in ipairs({ -350, -290, -195, -135, 135, 195, 290, 350 }) do
+		local col = neonCycle[((idx - 1) % #neonCycle) + 1]
+		ArenaProps.BuildNeonPalmTree(arena, Vector3.new(-38, 0, pz), col)
+		ArenaProps.BuildNeonPalmTree(arena, Vector3.new(38, 0, pz), col)
+	end
+
+	-- Estanque iluminado de mármol estilo Las Vegas + escultura dorada giratoria central
+	createWaterPond(Vector3.new(0, 0, 0), Vector3.new(82, 0.35, 82), false, arena, false, "city")
+	local starSpire = createBlock({ Name = "CasinoCenterSpire", Size = Vector3.new(10, 22, 10), CFrame = CFrame.new(0, 12, 0), Color = Color3.fromRGB(255, 205, 65), Material = Enum.Material.Neon, CanCollide = false, Parent = arena })
+
+	createRamp("StripRamp1", Vector3.new(28, 8, 36), CFrame.new(-120, 4, 0) * CFrame.Angles(0, math.rad(90), 0), Color3.fromRGB(68, 72, 85), arena, Enum.Material.Asphalt)
+	createRamp("StripRamp2", Vector3.new(28, 8, 36), CFrame.new(120, 4, 0) * CFrame.Angles(0, math.rad(-90), 0), Color3.fromRGB(68, 72, 85), arena, Enum.Material.Asphalt)
+
+	task.spawn(function()
+		local a = 0
+		while arena.Parent and arenaToken == token and starSpire.Parent do
+			local dt = math.min(RunService.Heartbeat:Wait(), 0.05)
+			a += dt * 1.2
+			starSpire.CFrame = CFrame.new(0, 14 + math.sin(a * 2) * 1.5, 0) * CFrame.Angles(math.rad(45), a, math.rad(45))
+		end
+	end)
 end
 
--- 8. Hoover Dam (Arizona - Nevada): Presa monumental, torres y cuenca electrificable
+-- 8. Hoover Dam (Arizona - Nevada): Presa monumental, vertederos con cascada, torres de alta tensión y cuenca electrificable
 arenaBuilders.HooverDam = function(arena)
-	ArenaProps.BuildRoadNetwork(arena, "highway", 460)
+	ArenaProps.BuildRoadNetwork(arena, "highway", 460, false, "dam")
 
-	-- Muro monumental de la presa al norte
+	-- Muro monumental de la presa al norte con 3 vertederos gigantes lanzando chorros de agua
 	createBlock({ Name = "DamWall", Size = Vector3.new(1380, 58, 44), CFrame = CFrame.new(0, 29, -560), Color = Color3.fromRGB(158, 162, 168), Material = Enum.Material.Concrete, Parent = arena })
 	createBlock({ Name = "DamRoadTop", Size = Vector3.new(1380, 2, 48), CFrame = CFrame.new(0, 59, -560), Color = Color3.fromRGB(52, 56, 62), Material = Enum.Material.Asphalt, Parent = arena })
 	for i = -2, 2 do
 		local tower = createBlock({ Name = "IntakeTower_" .. (i + 3), Size = Vector3.new(72, 26, 26), CFrame = CFrame.new(i * 195, 36, -530) * CFrame.Angles(0, 0, math.rad(90)), Color = Color3.fromRGB(178, 182, 188), Material = Enum.Material.Concrete, Parent = arena })
 		tower.Shape = Enum.PartType.Cylinder
+	end
+	for _, sx in ipairs({ -220, 0, 220 }) do
+		ArenaProps.BuildDamSpillwayPipe(arena, Vector3.new(sx, 26, -534))
+	end
+
+	-- Subestación y torres eléctricas de alta tensión conectadas hacia el interruptor
+	for _, pPos in ipairs({
+		Vector3.new(-310, 0, -290),
+		Vector3.new(-310, 0, -90),
+		Vector3.new(310, 0, -290),
+		Vector3.new(310, 0, -90),
+	}) do
+		ArenaProps.BuildHighVoltagePylon(arena, pPos)
 	end
 
 	-- Cuenca de agua electrificable (tag DamWater, estilo bioma dam)
@@ -869,13 +1003,13 @@ arenaBuilders.HooverDam = function(arena)
 	CollectionService:AddTag(switch, "DamSwitch")
 	CollectionService:AddTag(switch, "DestructibleStructure")
 
-	createRamp("DamRampW", Vector3.new(30, 9, 40), CFrame.new(-150, 4.5, -180), Color3.fromRGB(150, 152, 156), arena)
-	createRamp("DamRampE", Vector3.new(30, 9, 40), CFrame.new(150, 4.5, -180), Color3.fromRGB(150, 152, 156), arena)
+	createRamp("DamRampW", Vector3.new(30, 9, 44), CFrame.new(-150, 4.5, -60), Color3.fromRGB(150, 152, 156), arena)
+	createRamp("DamRampE", Vector3.new(30, 9, 44), CFrame.new(150, 4.5, -60), Color3.fromRGB(150, 152, 156), arena)
 end
 
--- 9. Sand Factory (Utah): Planta industrial de áridos con cubierta elevada y ascensor
-arenaBuilders.SandFactory = function(arena)
-	ArenaProps.BuildRoadNetwork(arena, "dirt", 460)
+-- 9. Sand Factory (Utah): Planta industrial con excavadora gigante giratoria, contenedores, silos y ascensor
+arenaBuilders.SandFactory = function(arena, token)
+	ArenaProps.BuildRoadNetwork(arena, "dirt", 460, false, "quarry")
 
 	-- Plataforma elevada sobre columnas de acero con franjas industriales amarillas
 	createBlock({ Name = "UpperDeck", Size = Vector3.new(140, 3, 105), CFrame = CFrame.new(0, 16, 0), Color = Color3.fromRGB(122, 114, 102), Material = Enum.Material.DiamondPlate, Parent = arena })
@@ -892,6 +1026,11 @@ arenaBuilders.SandFactory = function(arena)
 	-- Silos/tolvas industriales detallados de áridos
 	ArenaProps.BuildSandSilo(arena, Vector3.new(-210, 0, -160), "SAND SILO 01")
 	ArenaProps.BuildSandSilo(arena, Vector3.new(210, 0, -160), "SAND SILO 02")
+
+	-- Excavadora monumental de rueda de cangilones giratoria + chicanas de contenedores industriales
+	local _, bucketWheel, wheelCF = ArenaProps.BuildBucketWheelExcavator(arena, CFrame.new(-230, 0, 210) * CFrame.Angles(0, math.rad(-125), 0))
+	ArenaProps.BuildContainerChicane(arena, CFrame.new(-165, 0, 25) * CFrame.Angles(0, math.rad(15), 0), Color3.fromRGB(168, 58, 38), Color3.fromRGB(205, 145, 38))
+	ArenaProps.BuildContainerChicane(arena, CFrame.new(150, 0, -240) * CFrame.Angles(0, math.rad(-40), 0), Color3.fromRGB(48, 112, 74), Color3.fromRGB(168, 58, 38))
 
 	local elevator = createBlock({ Name = "CargoElevator", Size = Vector3.new(34, 2.5, 34), CFrame = CFrame.new(0, 15, -69), Color = Color3.fromRGB(235, 180, 45), Material = Enum.Material.DiamondPlate, Parent = arena })
 	createBlock({ Name = "ElevatorPedestal", Size = Vector3.new(7.5, 9, 7.5), CFrame = CFrame.new(-48, 4.5, -69), Color = Color3.fromRGB(68, 72, 78), Material = Enum.Material.Metal, Parent = arena })
@@ -931,18 +1070,41 @@ arenaBuilders.SandFactory = function(arena)
 	-- Estanque de lavado de áridos (estilo bioma factory)
 	createWaterPond(Vector3.new(260, 0, 240), Vector3.new(145, 0.35, 110), false, arena, false, "factory")
 	createExplosiveBarrel(Vector3.new(-38, 20, -24), arena, 1.3)
+
+	task.spawn(function()
+		local spin = 0
+		while arena.Parent and arenaToken == token do
+			local dt = math.min(RunService.Heartbeat:Wait(), 0.05)
+			spin += dt * 1.45
+			bucketWheel:PivotTo(wheelCF * CFrame.Angles(spin, 0, 0))
+		end
+	end)
 end
 
--- 10. Secret Base (Nevada - Área 51): Hangares abiertos, OVNI flotante, radares y propulsores
-arenaBuilders.SecretBase = function(arena)
-	ArenaProps.BuildRoadNetwork(arena, "tarmac", 470)
+-- 10. Secret Base (Nevada - Área 51): Pista militar, hangares, cápsulas criogénicas alienígenas y OVNI giratorio
+arenaBuilders.SecretBase = function(arena, token)
+	ArenaProps.BuildRoadNetwork(arena, "tarmac", 470, false, "runway")
 
 	ArenaProps.BuildDriveThroughHangar(arena, CFrame.new(-250, 0, -220), 62, 32, 120)
 	ArenaProps.BuildDriveThroughHangar(arena, CFrame.new(250, 0, 220), 62, 32, 120)
-	ArenaProps.BuildRadarTower(arena, Vector3.new(-320, 0, 240))
-	ArenaProps.BuildRadarTower(arena, Vector3.new(320, 0, -240))
+	local radarA = ArenaProps.BuildRadarTower(arena, Vector3.new(-320, 0, 240))
+	local radarB = ArenaProps.BuildRadarTower(arena, Vector3.new(320, 0, -240))
+	local dishA = radarA:FindFirstChild("RadarDish") :: BasePart?
+	local dishB = radarB:FindFirstChild("RadarDish") :: BasePart?
 
-	-- Platillo alienígena flotante en el centro con iluminación inferior hacia la pista
+	-- 6 cápsulas criogénicas alienígenas luminosas (destructibles)
+	for _, podPos in ipairs({
+		Vector3.new(-145, 0, -95),
+		Vector3.new(145, 0, -95),
+		Vector3.new(-145, 0, 95),
+		Vector3.new(145, 0, 95),
+		Vector3.new(-95, 0, -280),
+		Vector3.new(95, 0, 280),
+	}) do
+		ArenaProps.BuildCryoContainmentPod(arena, podPos)
+	end
+
+	-- Platillo alienígena flotante y oscilante en el centro con iluminación inferior hacia la pista
 	local saucer = createBlock({ Name = "AlienSaucerProp", Size = Vector3.new(10, 62, 62), CFrame = CFrame.new(0, 26, 0) * CFrame.Angles(0, 0, math.rad(90)), Color = Color3.fromRGB(115, 132, 144), Material = Enum.Material.Metal, Parent = arena })
 	saucer.Shape = Enum.PartType.Cylinder
 	local ring = createBlock({ Name = "SaucerRing", Size = Vector3.new(3, 66, 66), CFrame = CFrame.new(0, 25, 0) * CFrame.Angles(0, 0, math.rad(90)), Color = Color3.fromRGB(95, 255, 210), Material = Enum.Material.Neon, CanCollide = false, Parent = arena })
@@ -998,6 +1160,24 @@ arenaBuilders.SecretBase = function(arena)
 	createWaterPond(Vector3.new(-290, 0, 90), Vector3.new(130, 0.35, 100), false, arena, false, "military")
 	createExplosiveBarrel(Vector3.new(0, 2.2, -260), arena, 1.3, Color3.fromRGB(160, 85, 255))
 	createExplosiveBarrel(Vector3.new(0, 2.2, 260), arena, 1.3, Color3.fromRGB(160, 85, 255))
+
+	task.spawn(function()
+		local t = 0
+		while arena.Parent and arenaToken == token do
+			local dt = math.min(RunService.Heartbeat:Wait(), 0.05)
+			t += dt
+			local hoverY = 26 + math.sin(t * 1.6) * 2.2
+			saucer.CFrame = CFrame.new(0, hoverY, 0) * CFrame.Angles(0, t * 0.8, math.rad(90))
+			ring.CFrame = CFrame.new(0, hoverY - 1, 0) * CFrame.Angles(0, -t * 1.6, math.rad(90))
+			dome.CFrame = CFrame.new(0, hoverY + 6, 0)
+			if dishA and dishA.Parent then
+				dishA.CFrame = CFrame.new(-320, 52, 240) * CFrame.Angles(0, t * 1.3, 0) * CFrame.Angles(math.rad(-25), 0, 0)
+			end
+			if dishB and dishB.Parent then
+				dishB.CFrame = CFrame.new(320, 52, -240) * CFrame.Angles(0, -t * 1.1, 0) * CFrame.Angles(math.rad(-25), 0, 0)
+			end
+		end
+	end)
 end
 
 local function buildArena(arenaId: string)
@@ -1034,7 +1214,7 @@ local function buildArena(arenaId: string)
 
 	local biome = getBiomeForArena(cfg.Id)
 	ArenaProps.BuildNaturalPerimeter(arena, biome, 900, cfg.Id == "GhostTown")
-	ArenaProps.BuildTerrainFeatures(arena, biome, cfg.Id == "GhostTown")
+	ArenaProps.BuildTerrainFeatures(arena, biome, cfg.Id == "GhostTown", cfg.Id)
 
 	local builder = arenaBuilders[cfg.Id]
 	if builder then

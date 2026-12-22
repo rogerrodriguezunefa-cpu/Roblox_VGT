@@ -389,12 +389,18 @@ function ArenaProps.BuildNaturalPerimeter(arena: Folder, biome: string, radius: 
 end
 
 -- =========================================================================
--- 3. RELIEVE SUAVE (DUNAS / COLINAS CONDUCIBLES Y AFLORAMIENTOS ROCOSOS)
+-- 3. RELIEVE Y FORMACIONES ÚNICAS POR ARENA (EVITA REPETICIÓN ENTRE MAPAS)
 -- =========================================================================
-function ArenaProps.BuildTerrainFeatures(arena: Folder, biome: string, clearRailZ: boolean?)
+function ArenaProps.BuildTerrainFeatures(arena: Folder, biome: string, clearRailZ: boolean?, arenaId: string?)
 	local folder = Instance.new("Folder")
 	folder.Name = "TerrainFeatures"
 	folder.Parent = arena
+
+	local id = arenaId or biome
+	local seed = 0
+	for idx = 1, #id do
+		seed = (seed * 31 + string.byte(id, idx)) % 9973
+	end
 
 	local moundColor = Color3.fromRGB(176, 138, 92)
 	local moundMat = Enum.Material.Sand
@@ -418,33 +424,34 @@ function ArenaProps.BuildTerrainFeatures(arena: Folder, biome: string, clearRail
 		rockColor = Color3.fromRGB(88, 90, 96)
 	end
 
-	-- Dunas/colinas suaves (pendiente ~10°, anchas para saltar o rodear con fluidez)
-	local moundSpots = {
-		{ Pos = Vector3.new(-320, 0, -560), Yaw = 20, W = 75, H = 9, L = 60 },
-		{ Pos = Vector3.new(360, 0, -540), Yaw = -35, W = 80, H = 10, L = 62 },
-		{ Pos = Vector3.new(-580, 0, 290), Yaw = 65, W = 72, H = 8.5, L = 58 },
-		{ Pos = Vector3.new(570, 0, 310), Yaw = -55, W = 78, H = 9.5, L = 60 },
-		{ Pos = Vector3.new(-160, 0, 620), Yaw = 12, W = 85, H = 10, L = 65 },
-		{ Pos = Vector3.new(210, 0, 630), Yaw = -18, W = 70, H = 8, L = 55 },
-	}
-	if biome ~= "city" then
-		for i, m in ipairs(moundSpots) do
-			if clearRailZ and math.abs(m.Pos.Z) < 42 then
+	-- Dunas/lomas sólo en biomas naturales, con ángulos y radios propios de cada mapa
+	if biome == "desert" or biome == "snow" or biome == "farm" then
+		local hillCount = if id == "SandFactory" then 7 elseif biome == "snow" then 6 else 4
+		for i = 1, hillCount do
+			local ang = ((i / hillCount) * math.pi * 2) + ((seed % 100) * 0.031)
+			local dist = 480 + ((seed + i * 73) % 175)
+			local px = math.cos(ang) * dist
+			local pz = math.sin(ang) * dist
+			if (clearRailZ and math.abs(pz) < 52) or math.abs(px) < 48 or math.abs(pz) < 48 then
 				continue
 			end
-			local base = CFrame.new(m.Pos) * CFrame.Angles(0, math.rad(m.Yaw), 0)
+			local yaw = ((seed + i * 47) % 180) - 90
+			local w = 68 + ((seed + i * 19) % 28)
+			local h = if biome == "farm" then 6.5 else 8.5 + (i % 3) * 1.5
+			local l = 54 + ((seed + i * 23) % 20)
+			local base = CFrame.new(px, 0, pz) * CFrame.Angles(0, math.rad(yaw), 0)
 			makeWedge({
 				Name = "HillFront_" .. i,
-				Size = Vector3.new(m.W, m.H, m.L),
-				CFrame = base * CFrame.new(0, m.H * 0.5, -m.L * 0.5),
+				Size = Vector3.new(w, h, l),
+				CFrame = base * CFrame.new(0, h * 0.5, -l * 0.5),
 				Color = moundColor,
 				Material = moundMat,
 				Parent = folder,
 			})
 			makeWedge({
 				Name = "HillBack_" .. i,
-				Size = Vector3.new(m.W, m.H, m.L),
-				CFrame = base * CFrame.new(0, m.H * 0.5, m.L * 0.5) * CFrame.Angles(0, math.pi, 0),
+				Size = Vector3.new(w, h, l),
+				CFrame = base * CFrame.new(0, h * 0.5, l * 0.5) * CFrame.Angles(0, math.pi, 0),
 				Color = moundColor,
 				Material = moundMat,
 				Parent = folder,
@@ -452,72 +459,175 @@ function ArenaProps.BuildTerrainFeatures(arena: Folder, biome: string, clearRail
 		end
 	end
 
-	-- Afloramientos rocosos naturales en el anillo exterior
-	if biome ~= "city" then
-		for i = 1, 16 do
-			local ang = (i / 16) * math.pi * 2 + 0.19
-			local dist = 540 + (i % 3) * 95
-			local cx = math.cos(ang) * dist
-			local cz = math.sin(ang) * dist
-			if (clearRailZ and math.abs(cz) < 42) or math.abs(cx) < 34 or math.abs(cz) < 34 then
-				continue
+	-- Formaciones exteriores específicas de cada arena (evita repetir los mismos 16 cubos)
+	if id == "Canyonlands" then
+		-- Agujas rocosas (Hoodoos) escalonadas típicas de Utah
+		for i = 1, 14 do
+			local ang = (i / 14) * math.pi * 2 + 0.28
+			local dist = 520 + (i % 3) * 105
+			local cx, cz = math.cos(ang) * dist, math.sin(ang) * dist
+			if math.abs(cx) >= 42 and math.abs(cz) >= 42 then
+				local h1 = 18 + (i % 4) * 7
+				makePart({ Name = "HoodooBase_" .. i, Size = Vector3.new(18, h1, 18), CFrame = CFrame.new(cx, h1 * 0.5, cz) * CFrame.Angles(0, ang, 0), Color = rockColor, Material = Enum.Material.Sandstone, Parent = folder })
+				makePart({ Name = "HoodooMid_" .. i, Size = Vector3.new(11, 12, 11), CFrame = CFrame.new(cx, h1 + 6, cz) * CFrame.Angles(0, ang + 0.4, 0), Color = moundColor, Material = Enum.Material.Sandstone, Parent = folder })
+				makePart({ Name = "HoodooCap_" .. i, Size = Vector3.new(16, 4.5, 15), CFrame = CFrame.new(cx, h1 + 13.5, cz) * CFrame.Angles(0, ang + 0.2, math.rad(3)), Color = rockColor, Material = Enum.Material.Rock, Parent = folder })
 			end
-			for r = 1, 3 do
-				local ox = ((i * 7 + r * 11) % 24) - 12
-				local oz = ((i * 5 + r * 13) % 24) - 12
-				local sx = 12 + (r * 4)
-				local sy = 9 + ((i + r) % 4) * 5
-				local sz = 11 + ((i * 3 + r) % 8)
-				makePart({
-					Name = "RockOutcrop_" .. i .. "_" .. r,
-					Size = Vector3.new(sx, sy, sz),
-					CFrame = CFrame.new(cx + ox, sy * 0.42, cz + oz) * CFrame.Angles(math.rad((r % 2) * 8), math.rad(i * 37 + r * 25), math.rad((i % 3) * 5 - 5)),
-					Color = rockColor,
-					Material = Enum.Material.Rock,
-					Parent = folder,
-				})
+		end
+	elseif id == "SkiResort" then
+		-- Circuito de puertas de Slalom de esquí (rojas y azules)
+		for i = 1, 10 do
+			local side = if i % 2 == 0 then 1 else -1
+			local gz = -380 + i * 70
+			local gx = -165 + side * 34
+			local flagColor = if i % 2 == 0 then Color3.fromRGB(235, 55, 55) else Color3.fromRGB(55, 135, 245)
+			for _, offX in ipairs({ -11, 11 }) do
+				makePart({ Name = "SlalomPole_" .. i, Size = Vector3.new(0.6, 8.5, 0.6), CFrame = CFrame.new(gx + offX, 4.25, gz), Color = flagColor, Material = Enum.Material.SmoothPlastic, CanCollide = false, Parent = folder })
+			end
+			makePart({ Name = "SlalomBanner_" .. i, Size = Vector3.new(22, 2.2, 0.25), CFrame = CFrame.new(gx, 6.8, gz), Color = flagColor, Material = Enum.Material.Neon, Transparency = 0.2, CanCollide = false, Parent = folder })
+		end
+	elseif id == "AircraftGraveyard" then
+		-- Turbinas de avión abandonadas dispersas en el desierto
+		for i = 1, 10 do
+			local ang = (i / 10) * math.pi * 2 + 0.42
+			local dist = 510 + (i % 3) * 85
+			local cx, cz = math.cos(ang) * dist, math.sin(ang) * dist
+			local pod = makePart({ Name = "ScrapTurbine_" .. i, Size = Vector3.new(15, 8.5, 8.5), CFrame = CFrame.new(cx, 4.2, cz) * CFrame.Angles(0, ang * 1.7, 0), Color = Color3.fromRGB(148, 152, 158), Material = Enum.Material.Metal, Shape = Enum.PartType.Cylinder, Parent = folder })
+			makePart({ Name = "TurbineIntake_" .. i, Size = Vector3.new(1.2, 6.8, 6.8), CFrame = pod.CFrame * CFrame.new(7.2, 0, 0), Color = Color3.fromRGB(28, 30, 34), Material = Enum.Material.Metal, Shape = Enum.PartType.Cylinder, CanCollide = false, Parent = folder })
+		end
+	elseif id == "OilFields" then
+		-- Tramos de oleoducto superficial en el anillo exterior
+		for i = 1, 8 do
+			local ang = (i / 8) * math.pi * 2 + 0.38
+			local dist = 545
+			local cx, cz = math.cos(ang) * dist, math.sin(ang) * dist
+			local cf = CFrame.lookAt(Vector3.new(cx, 3.2, cz), Vector3.new(0, 3.2, 0))
+			makePart({ Name = "PipelineSeg_" .. i, Size = Vector3.new(74, 4.6, 4.6), CFrame = cf * CFrame.Angles(0, math.rad(90), 0), Color = Color3.fromRGB(152, 92, 46), Material = Enum.Material.CorrugatedMetal, Shape = Enum.PartType.Cylinder, Parent = folder })
+			for _, sx in ipairs({ -24, 24 }) do
+				makePart({ Name = "PipeSaddle_" .. i, Size = Vector3.new(3.2, 3.6, 6.2), CFrame = cf * CFrame.new(sx, -1.4, 0), Color = Color3.fromRGB(88, 90, 96), Material = Enum.Material.Concrete, Parent = folder })
+			end
+		end
+	elseif id == "SecretBase" then
+		-- Cristales alienígenas luminosos y búnkeres angulares furtivos
+		for i = 1, 10 do
+			local ang = (i / 10) * math.pi * 2 + 0.31
+			local dist = 540 + (i % 2) * 75
+			local cx, cz = math.cos(ang) * dist, math.sin(ang) * dist
+			if i % 2 == 0 then
+				for c = 1, 3 do
+					local h = 11 + c * 4
+					makePart({
+						Name = "AlienCrystal_" .. i .. "_" .. c,
+						Size = Vector3.new(3.4, h, 3.4),
+						CFrame = CFrame.new(cx + (c - 2) * 4.2, h * 0.45, cz) * CFrame.Angles(math.rad((c - 2) * 14), ang + c, math.rad(10)),
+						Color = Color3.fromRGB(55, 245, 195),
+						Material = Enum.Material.Neon,
+						Parent = folder,
+					})
+				end
+			else
+				local cf = CFrame.lookAt(Vector3.new(cx, 0, cz), Vector3.new(0, 0, 0))
+				makeWedge({ Name = "StealthBunker_" .. i, Size = Vector3.new(38, 12, 26), CFrame = cf * CFrame.new(0, 6, 0), Color = Color3.fromRGB(52, 58, 68), Material = Enum.Material.Concrete, Parent = folder })
+				makePart({ Name = "BunkerSlit_" .. i, Size = Vector3.new(24, 1.4, 0.8), CFrame = cf * CFrame.new(0, 8.5, -13.1), Color = Color3.fromRGB(95, 255, 210), Material = Enum.Material.Neon, CanCollide = false, Parent = folder })
+			end
+		end
+	elseif id == "GhostTown" then
+		-- Mesetas bajas escalonadas de arenisca en el horizonte del Viejo Oeste
+		for i = 1, 10 do
+			local ang = (i / 10) * math.pi * 2 + 0.33
+			local dist = 560 + (i % 3) * 80
+			local cx, cz = math.cos(ang) * dist, math.sin(ang) * dist
+			if math.abs(cz) >= 58 and math.abs(cx) >= 40 then
+				makePart({ Name = "OutcropMesa_" .. i, Size = Vector3.new(32, 11, 24), CFrame = CFrame.new(cx, 5.5, cz) * CFrame.Angles(0, ang, 0), Color = rockColor, Material = Enum.Material.Sandstone, Parent = folder })
+				makePart({ Name = "OutcropTop_" .. i, Size = Vector3.new(22, 6, 16), CFrame = CFrame.new(cx, 14, cz) * CFrame.Angles(0, ang + 0.3, 0), Color = moundColor, Material = Enum.Material.Sandstone, Parent = folder })
 			end
 		end
 	end
 end
 
 -- =========================================================================
--- 4. RED DE CARRETERAS CIRCULAR + AVENIDAS + LÍNEAS + FAROLAS
+-- 4. TRAZADOS VIALES VARIADOS POR ARENA (PISTAS, BOULEVARDS, CAMINOS SERPENTEANTES)
 -- =========================================================================
-function ArenaProps.BuildRoadNetwork(arena: Folder, style: string, ringRadius: number, skipEW: boolean?)
+function ArenaProps.BuildRoadNetwork(arena: Folder, style: string, ringRadius: number, skipEW: boolean?, layoutType: string?)
 	local folder = Instance.new("Folder")
 	folder.Name = "RoadNetwork"
 	folder.Parent = arena
 
+	local layout = layoutType or "standard"
 	local roadColor = if style == "dirt" then Color3.fromRGB(132, 98, 66) elseif style == "tarmac" then Color3.fromRGB(68, 72, 78) else Color3.fromRGB(46, 48, 54)
 	local roadMat = if style == "dirt" then Enum.Material.Ground elseif style == "tarmac" then Enum.Material.Concrete else Enum.Material.Asphalt
 	local lineColor = if style == "strip" then Color3.fromRGB(255, 215, 70) else Color3.fromRGB(235, 195, 55)
-	local roadWidth = if style == "strip" then 48 else 38
+	local roadWidth = if style == "strip" then 56 elseif layout == "runway" then 64 else 38
 
-	-- Avenidas cruzadas N-S y E-O (al ras del suelo, CanCollide = false)
-	makePart({ Name = "AveNS", Size = Vector3.new(roadWidth, 0.2, 1680), CFrame = CFrame.new(0, 0.08, 0), Color = roadColor, Material = roadMat, CanCollide = false, Parent = folder })
-	if not skipEW then
-		makePart({ Name = "AveEW", Size = Vector3.new(1680, 0.2, roadWidth), CFrame = CFrame.new(0, 0.09, 0), Color = roadColor, Material = roadMat, CanCollide = false, Parent = folder })
-	end
+	if layout == "runway" then
+		-- Pista de aterrizaje principal ancha con marcas "Piano Key" blancas, calle diagonal y helipuerto
+		makePart({ Name = "MainRunway", Size = Vector3.new(roadWidth, 0.2, 1620), CFrame = CFrame.new(0, 0.08, 0), Color = roadColor, Material = roadMat, CanCollide = false, Parent = folder })
+		for d = -700, 700, 64 do
+			makePart({ Name = "RunwayCenterLine", Size = Vector3.new(1.8, 0.24, 30), CFrame = CFrame.new(0, 0.11, d), Color = Color3.fromRGB(240, 242, 245), Material = Enum.Material.SmoothPlastic, CanCollide = false, Parent = folder })
+		end
+		for _, tz in ipairs({ -740, 740 }) do
+			for k = -3, 3 do
+				if k ~= 0 then
+					makePart({ Name = "ThresholdKey", Size = Vector3.new(4.2, 0.24, 34), CFrame = CFrame.new(k * 7.5, 0.11, tz), Color = Color3.fromRGB(240, 242, 245), Material = Enum.Material.SmoothPlastic, CanCollide = false, Parent = folder })
+				end
+			end
+		end
+		makePart({ Name = "TaxiwayDiag1", Size = Vector3.new(34, 0.18, 1280), CFrame = CFrame.new(0, 0.07, 0) * CFrame.Angles(0, math.rad(52), 0), Color = roadColor, Material = roadMat, CanCollide = false, Parent = folder })
+		local heliPad = makePart({ Name = "HelipadCircle", Size = Vector3.new(0.22, 58, 58), CFrame = CFrame.new(360, 0.1, 310) * CFrame.Angles(0, 0, math.rad(90)), Color = Color3.fromRGB(58, 62, 68), Material = Enum.Material.Concrete, Shape = Enum.PartType.Cylinder, CanCollide = false, Parent = folder })
+		makePart({ Name = "HeliH_L", Size = Vector3.new(3.2, 0.25, 22), CFrame = heliPad.CFrame * CFrame.Angles(0, 0, math.rad(-90)) * CFrame.new(-7, 0.04, 0), Color = Color3.fromRGB(245, 205, 55), Material = Enum.Material.SmoothPlastic, CanCollide = false, Parent = folder })
+		makePart({ Name = "HeliH_R", Size = Vector3.new(3.2, 0.25, 22), CFrame = heliPad.CFrame * CFrame.Angles(0, 0, math.rad(-90)) * CFrame.new(7, 0.04, 0), Color = Color3.fromRGB(245, 205, 55), Material = Enum.Material.SmoothPlastic, CanCollide = false, Parent = folder })
+		makePart({ Name = "HeliH_Mid", Size = Vector3.new(14, 0.25, 3.2), CFrame = heliPad.CFrame * CFrame.Angles(0, 0, math.rad(-90)) * CFrame.new(0, 0.04, 0), Color = Color3.fromRGB(245, 205, 55), Material = Enum.Material.SmoothPlastic, CanCollide = false, Parent = folder })
+		return
+	elseif layout == "canyon" then
+		-- Senderos diagonales naturales entre las mesetas (sin cruce urbano de 90°)
+		makePart({ Name = "CanyonTrailA", Size = Vector3.new(34, 0.18, 1580), CFrame = CFrame.new(0, 0.08, 0) * CFrame.Angles(0, math.rad(36), 0), Color = roadColor, Material = roadMat, CanCollide = false, Parent = folder })
+		makePart({ Name = "CanyonTrailB", Size = Vector3.new(34, 0.18, 1580), CFrame = CFrame.new(0, 0.07, 0) * CFrame.Angles(0, math.rad(-42), 0), Color = roadColor, Material = roadMat, CanCollide = false, Parent = folder })
+	elseif layout == "dam" then
+		-- Dos calzadas paralelas hacia la presa norte + avenida transversal sur
+		for _, ax in ipairs({ -150, 150 }) do
+			makePart({ Name = "DamCauseway", Size = Vector3.new(38, 0.2, 1180), CFrame = CFrame.new(ax, 0.08, 40), Color = roadColor, Material = roadMat, CanCollide = false, Parent = folder })
+			for d = -480, 560, 58 do
+				makePart({ Name = "CausewayDash", Size = Vector3.new(1.1, 0.24, 24), CFrame = CFrame.new(ax, 0.11, d), Color = lineColor, Material = Enum.Material.SmoothPlastic, CanCollide = false, Parent = folder })
+			end
+		end
+		makePart({ Name = "SouthCrossway", Size = Vector3.new(1380, 0.2, 38), CFrame = CFrame.new(0, 0.09, -180), Color = roadColor, Material = roadMat, CanCollide = false, Parent = folder })
+		return
+	else
+		makePart({ Name = "AveNS", Size = Vector3.new(roadWidth, 0.2, 1680), CFrame = CFrame.new(0, 0.08, 0), Color = roadColor, Material = roadMat, CanCollide = false, Parent = folder })
+		if not skipEW then
+			makePart({ Name = "AveEW", Size = Vector3.new(1680, 0.2, roadWidth), CFrame = CFrame.new(0, 0.09, 0), Color = roadColor, Material = roadMat, CanCollide = false, Parent = folder })
+		elseif layout == "western" then
+			makePart({ Name = "StagecoachTrail", Size = Vector3.new(30, 0.16, 1520), CFrame = CFrame.new(0, 0.06, 0) * CFrame.Angles(0, math.rad(34), 0), Color = roadColor, Material = roadMat, CanCollide = false, Parent = folder })
+		end
 
-	if style ~= "dirt" then
-		for d = -760, 760, 56 do
-			if math.abs(d) > 40 then
-				makePart({ Name = "DashNS", Size = Vector3.new(1.1, 0.24, 24), CFrame = CFrame.new(0, 0.11, d), Color = lineColor, Material = Enum.Material.SmoothPlastic, CanCollide = false, Parent = folder })
-				if not skipEW then
-					makePart({ Name = "DashEW", Size = Vector3.new(24, 0.24, 1.1), CFrame = CFrame.new(d, 0.11, 0), Color = lineColor, Material = Enum.Material.SmoothPlastic, CanCollide = false, Parent = folder })
+		if style == "strip" then
+			for _, mz in ipairs({ -310, -170, 170, 310 }) do
+				makePart({ Name = "StripMedian", Size = Vector3.new(6, 0.8, 86), CFrame = CFrame.new(0, 0.4, mz), Color = Color3.fromRGB(36, 32, 52), Material = Enum.Material.Marble, CanCollide = false, Parent = folder })
+				makePart({ Name = "StripMedianNeon", Size = Vector3.new(6.4, 0.35, 86.4), CFrame = CFrame.new(0, 0.78, mz), Color = Color3.fromRGB(255, 65, 185), Material = Enum.Material.Neon, CanCollide = false, Parent = folder })
+			end
+		elseif style ~= "dirt" then
+			for d = -760, 760, 56 do
+				if math.abs(d) > 40 then
+					makePart({ Name = "DashNS", Size = Vector3.new(1.1, 0.24, 24), CFrame = CFrame.new(0, 0.11, d), Color = lineColor, Material = Enum.Material.SmoothPlastic, CanCollide = false, Parent = folder })
+					if not skipEW then
+						makePart({ Name = "DashEW", Size = Vector3.new(24, 0.24, 1.1), CFrame = CFrame.new(d, 0.11, 0), Color = lineColor, Material = Enum.Material.SmoothPlastic, CanCollide = false, Parent = folder })
+					end
 				end
 			end
 		end
 	end
 
-	-- Carretera circular poligonal de 16 tramos
+	-- Anillo vial exterior: elíptico en refinería/cantera, circular en el resto
+	local scaleX = if layout == "refinery" then 1.22 elseif layout == "quarry" then 0.86 else 1.0
+	local scaleZ = if layout == "refinery" then 0.82 elseif layout == "quarry" then 1.18 else 1.0
 	local sides = 16
-	local segLen = 2 * ringRadius * math.tan(math.pi / sides) + roadWidth * 0.45
 	for i = 1, sides do
-		local ang = (i / sides) * math.pi * 2
-		local pos = Vector3.new(math.cos(ang) * ringRadius, 0.07, math.sin(ang) * ringRadius)
-		local cf = CFrame.lookAt(pos, Vector3.new(0, 0.07, 0))
+		local ang1 = ((i - 1) / sides) * math.pi * 2
+		local ang2 = (i / sides) * math.pi * 2
+		local p1 = Vector3.new(math.cos(ang1) * ringRadius * scaleX, 0.07, math.sin(ang1) * ringRadius * scaleZ)
+		local p2 = Vector3.new(math.cos(ang2) * ringRadius * scaleX, 0.07, math.sin(ang2) * ringRadius * scaleZ)
+		local mid = (p1 + p2) * 0.5
+		local segLen = (p2 - p1).Magnitude + roadWidth * 0.38
+		local cf = CFrame.lookAt(mid, p2) * CFrame.Angles(0, math.rad(90), 0)
 		makePart({
 			Name = "RingRoad_" .. i,
 			Size = Vector3.new(segLen, 0.2, roadWidth * 0.85),
@@ -540,7 +650,6 @@ function ArenaProps.BuildRoadNetwork(arena: Folder, style: string, ringRadius: n
 			})
 		end
 
-		-- Farolas exteriores cada 2 tramos en highway/strip
 		if (style == "strip" or style == "highway") and i % 2 == 0 then
 			local lampCF = cf * CFrame.new(0, 0, -roadWidth * 0.65)
 			makePart({ Name = "LampPole_" .. i, Size = Vector3.new(1.0, 22, 1.0), CFrame = lampCF * CFrame.new(0, 11, 0), Color = Color3.fromRGB(58, 62, 68), Material = Enum.Material.Metal, Parent = folder })
@@ -558,6 +667,7 @@ function ArenaProps.BuildRoadNetwork(arena: Folder, style: string, ringRadius: n
 			pl.Color = bulb.Color
 			pl.Range = 55
 			pl.Brightness = if style == "strip" then 2.4 else 1.4
+			pl.Shadows = false
 			pl.Parent = bulb
 		end
 	end
@@ -1116,6 +1226,505 @@ function ArenaProps.BuildSandSilo(parent: Instance, pos: Vector3, title: string)
 	local signPart = makePart({ Name = "SiloSign", Size = Vector3.new(16, 4.5, 0.6), CFrame = CFrame.new(pos.X, 27, pos.Z + 12.6) * CFrame.Angles(0, math.pi, 0), Color = Color3.fromRGB(32, 34, 38), Material = Enum.Material.Metal, CanCollide = false, Parent = m })
 	addSignGui(signPart, title, Color3.fromRGB(32, 34, 38), Color3.fromRGB(255, 205, 55), Enum.NormalId.Front)
 
+	return m
+end
+
+-- =========================================================================
+-- 6. OBSTÁCULOS TEMÁTICOS ÚNICOS E INTERACTIVOS POR ARENA
+-- =========================================================================
+
+-- Ghost Town: Torre de agua de madera del Viejo Oeste (destructible)
+function ArenaProps.BuildWaterTower(parent: Instance, pos: Vector3): Model
+	local m = Instance.new("Model")
+	m.Name = "WesternWaterTower"
+	m.Parent = parent
+
+	local woodLeg = Color3.fromRGB(98, 66, 42)
+	local tankWood = Color3.fromRGB(134, 92, 58)
+	local tank = makePart({ Name = "WaterTank", Size = Vector3.new(16, 18, 18), CFrame = CFrame.new(pos.X, 27, pos.Z) * CFrame.Angles(0, 0, math.rad(90)), Color = tankWood, Material = Enum.Material.WoodPlanks, Shape = Enum.PartType.Cylinder, Parent = m })
+	m.PrimaryPart = tank
+	for _, ry in ipairs({ 22, 27, 32 }) do
+		makePart({ Name = "IronHoop", Size = Vector3.new(0.6, 18.6, 18.6), CFrame = CFrame.new(pos.X, ry, pos.Z) * CFrame.Angles(0, 0, math.rad(90)), Color = Color3.fromRGB(48, 48, 52), Material = Enum.Material.Metal, Shape = Enum.PartType.Cylinder, CanCollide = false, Parent = m })
+	end
+	makePart({ Name = "ConicalCap", Size = Vector3.new(19.5, 5, 19.5), CFrame = CFrame.new(pos.X, 36.5, pos.Z), Color = Color3.fromRGB(82, 54, 34), Material = Enum.Material.Wood, Shape = Enum.PartType.Ball, CanCollide = false, Parent = m })
+	for _, lx in ipairs({ -6.5, 6.5 }) do
+		for _, lz in ipairs({ -6.5, 6.5 }) do
+			makePart({ Name = "TowerLeg", Size = Vector3.new(1.8, 19.5, 1.8), CFrame = CFrame.new(pos.X + lx, 9.75, pos.Z + lz), Color = woodLeg, Material = Enum.Material.Wood, Parent = m })
+		end
+	end
+	makePart({ Name = "PlatformDeck", Size = Vector3.new(19, 1.2, 19), CFrame = CFrame.new(pos.X, 18.6, pos.Z), Color = woodLeg, Material = Enum.Material.WoodPlanks, Parent = m })
+	makePart({ Name = "SpoutPipe", Size = Vector3.new(1.4, 9, 1.4), CFrame = CFrame.new(pos.X + 11, 21, pos.Z) * CFrame.Angles(0, 0, math.rad(68)), Color = Color3.fromRGB(72, 74, 78), Material = Enum.Material.Metal, CanCollide = false, Parent = m })
+
+	local sign = makePart({ Name = "TowerSign", Size = Vector3.new(14, 3.8, 0.5), CFrame = CFrame.new(pos.X, 27, pos.Z - 9.4), Color = Color3.fromRGB(42, 28, 18), Material = Enum.Material.Wood, CanCollide = false, Parent = m })
+	addSignGui(sign, "GHOST SPRINGS", Color3.fromRGB(42, 28, 18), Color3.fromRGB(245, 212, 145), Enum.NormalId.Front)
+
+	m:SetAttribute("Health", 45)
+	CollectionService:AddTag(m, "DestructibleStructure")
+	return m
+end
+
+-- Ghost Town: Cementerio fronterizo con cripta-rampa y lápidas destructibles
+function ArenaProps.BuildFrontierGraveyard(parent: Instance, center: Vector3): Model
+	local m = Instance.new("Model")
+	m.Name = "FrontierGraveyard"
+	m.Parent = parent
+
+	local crypt = makePart({ Name = "StoneCrypt", Size = Vector3.new(18, 9, 24), CFrame = CFrame.new(center.X, 4.5, center.Z), Color = Color3.fromRGB(132, 124, 112), Material = Enum.Material.Cobblestone, Parent = m })
+	m.PrimaryPart = crypt
+	makeWedge({ Name = "CryptRoofRamp", Size = Vector3.new(18, 9, 28), CFrame = CFrame.new(center.X, 4.5, center.Z + 26) * CFrame.Angles(0, math.pi, 0), Color = Color3.fromRGB(122, 114, 102), Material = Enum.Material.Cobblestone, Parent = m })
+
+	for row = -1, 1 do
+		for col = -2, 2 do
+			if not (row == 0 and math.abs(col) <= 1) then
+				local tx = center.X + col * 14
+				local tz = center.Z + row * 18 - 18
+				local stone = makePart({ Name = "Tombstone", Size = Vector3.new(3.2, 5.2, 1.0), CFrame = CFrame.new(tx, 2.6, tz), Color = Color3.fromRGB(152, 148, 140), Material = Enum.Material.Slate, Parent = parent })
+				stone:SetAttribute("Health", 15)
+				CollectionService:AddTag(stone, "DestructibleStructure")
+			end
+		end
+	end
+	return m
+end
+
+-- Ski Resort: Half-Pipe de nieve para acrobacias y cabina móvil de teleférico
+function ArenaProps.BuildSkiHalfPipe(parent: Instance, cf: CFrame): Model
+	local m = Instance.new("Model")
+	m.Name = "SkiHalfPipe"
+	m.Parent = parent
+
+	local floor = makePart({ Name = "PipeFloor", Size = Vector3.new(64, 1.4, 130), CFrame = cf * CFrame.new(0, 0.7, 0), Color = Color3.fromRGB(232, 242, 255), Material = Enum.Material.Ice, Parent = m })
+	m.PrimaryPart = floor
+	makeWedge({ Name = "PipeWallL", Size = Vector3.new(130, 14, 24), CFrame = cf * CFrame.new(-32, 7.5, 0) * CFrame.Angles(0, math.rad(-90), 0), Color = Color3.fromRGB(240, 248, 255), Material = Enum.Material.Snow, Parent = m })
+	makeWedge({ Name = "PipeWallR", Size = Vector3.new(130, 14, 24), CFrame = cf * CFrame.new(32, 7.5, 0) * CFrame.Angles(0, math.rad(90), 0), Color = Color3.fromRGB(240, 248, 255), Material = Enum.Material.Snow, Parent = m })
+	makePart({ Name = "PipeDeckL", Size = Vector3.new(10, 14.5, 130), CFrame = cf * CFrame.new(-49, 7.25, 0), Color = Color3.fromRGB(228, 238, 250), Material = Enum.Material.Snow, Parent = m })
+	makePart({ Name = "PipeDeckR", Size = Vector3.new(10, 14.5, 130), CFrame = cf * CFrame.new(49, 7.25, 0), Color = Color3.fromRGB(228, 238, 250), Material = Enum.Material.Snow, Parent = m })
+	return m
+end
+
+function ArenaProps.BuildGondolaCabin(parent: Instance, pos: Vector3, color: Color3): Model
+	local m = Instance.new("Model")
+	m.Name = "SkiGondola"
+	m.Parent = parent
+
+	local cabin = makePart({ Name = "CabinBody", Size = Vector3.new(7, 7.5, 9), CFrame = CFrame.new(pos), Color = color, Material = Enum.Material.Metal, CanCollide = false, Parent = m })
+	m.PrimaryPart = cabin
+
+	local function weld(p: BasePart)
+		p.Anchored = false
+		local w = Instance.new("WeldConstraint")
+		w.Part0 = cabin
+		w.Part1 = p
+		w.Parent = p
+	end
+
+	local glass = makePart({ Name = "CabinWin", Size = Vector3.new(7.2, 3.2, 7.2), CFrame = cabin.CFrame * CFrame.new(0, 0.5, 0), Color = Color3.fromRGB(185, 235, 255), Material = Enum.Material.Glass, Transparency = 0.25, CanCollide = false, Parent = m })
+	weld(glass)
+	local hanger = makePart({ Name = "HangerArm", Size = Vector3.new(0.8, 7.5, 0.8), CFrame = cabin.CFrame * CFrame.new(0, 7.2, 0), Color = Color3.fromRGB(52, 56, 62), Material = Enum.Material.Metal, CanCollide = false, Parent = m })
+	weld(hanger)
+	return m
+end
+
+-- Valley Farms: Molino de viento rústico con aspas giratorias y pirámides de pacas redondas
+function ArenaProps.BuildFarmWindmill(parent: Instance, pos: Vector3): (Model, Model, CFrame)
+	local m = Instance.new("Model")
+	m.Name = "FarmWindmill"
+	m.Parent = parent
+
+	local wood = Color3.fromRGB(118, 82, 48)
+	for _, lx in ipairs({ -5.5, 5.5 }) do
+		for _, lz in ipairs({ -5.5, 5.5 }) do
+			makePart({ Name = "MillLeg", Size = Vector3.new(1.6, 36, 1.6), CFrame = CFrame.new(pos.X + lx * 0.7, 18, pos.Z + lz * 0.7) * CFrame.Angles(math.rad(-lz * 1.3), 0, math.rad(lx * 1.3)), Color = wood, Material = Enum.Material.Wood, Parent = m })
+		end
+	end
+	local topBox = makePart({ Name = "MillHead", Size = Vector3.new(6, 5, 8), CFrame = CFrame.new(pos.X, 36, pos.Z), Color = Color3.fromRGB(158, 42, 36), Material = Enum.Material.Metal, Parent = m })
+	m.PrimaryPart = topBox
+
+	local rotor = Instance.new("Model")
+	rotor.Name = "WindmillRotor"
+	rotor.Parent = m
+	local hubCF = CFrame.new(pos.X, 36, pos.Z - 4.8)
+	local hub = makePart({ Name = "RotorHub", Size = Vector3.new(2.4, 2.4, 2.4), CFrame = hubCF, Color = Color3.fromRGB(58, 60, 65), Material = Enum.Material.Metal, CanCollide = false, Parent = rotor })
+	rotor.PrimaryPart = hub
+	for b = 0, 3 do
+		local ang = math.rad(b * 90)
+		local blade = makePart({
+			Name = "Blade_" .. b,
+			Size = Vector3.new(3.2, 15, 0.4),
+			CFrame = hubCF * CFrame.Angles(0, 0, ang) * CFrame.new(0, 8.5, 0) * CFrame.Angles(0, math.rad(16), 0),
+			Color = Color3.fromRGB(232, 226, 210),
+			Material = Enum.Material.WoodPlanks,
+			CanCollide = false,
+			Parent = rotor,
+		})
+		blade.Anchored = false
+		local w = Instance.new("WeldConstraint")
+		w.Part0 = hub
+		w.Part1 = blade
+		w.Parent = blade
+	end
+
+	return m, rotor, hubCF
+end
+
+function ArenaProps.BuildHayBalePyramid(parent: Instance, pos: Vector3, yawDeg: number)
+	local baseCF = CFrame.new(pos) * CFrame.Angles(0, math.rad(yawDeg), 0)
+	local hayColor = Color3.fromRGB(224, 186, 72)
+	local offsets = {
+		Vector3.new(-4.8, 3.6, 0),
+		Vector3.new(4.8, 3.6, 0),
+		Vector3.new(0, 9.8, 0),
+	}
+	for i, off in ipairs(offsets) do
+		local bale = makePart({
+			Name = "HayBale_" .. i,
+			Size = Vector3.new(6.8, 7.2, 7.2),
+			CFrame = baseCF * CFrame.new(off),
+			Color = hayColor,
+			Material = Enum.Material.Grass,
+			Shape = Enum.PartType.Cylinder,
+			Parent = parent,
+		})
+		bale:SetAttribute("Health", 20)
+		CollectionService:AddTag(bale, "DestructibleStructure")
+	end
+end
+
+-- Aircraft Graveyard: Fuselaje gigante hueco de avión de carga (se puede atravesar por dentro y saltar)
+function ArenaProps.BuildHollowFuselageTunnel(parent: Instance, cf: CFrame): Model
+	local m = Instance.new("Model")
+	m.Name = "CargoFuselageTunnel"
+	m.Parent = parent
+
+	local skin = Color3.fromRGB(168, 174, 180)
+	local interior = Color3.fromRGB(74, 80, 86)
+	local stripe = Color3.fromRGB(195, 58, 42)
+	local length = 115
+	local width = 26
+
+	local floor = makePart({ Name = "CargoDeck", Size = Vector3.new(width, 1.8, length), CFrame = cf * CFrame.new(0, 1.2, 0), Color = interior, Material = Enum.Material.DiamondPlate, Parent = m })
+	m.PrimaryPart = floor
+	-- Rampas de carga abatidas en ambos extremos para entrar/salir a toda velocidad
+	makeWedge({ Name = "TailCargoRamp", Size = Vector3.new(width, 2.2, 18), CFrame = cf * CFrame.new(0, 1.1, length * 0.5 + 9) * CFrame.Angles(0, math.pi, 0), Color = interior, Material = Enum.Material.DiamondPlate, Parent = m })
+	makeWedge({ Name = "NoseCargoRamp", Size = Vector3.new(width, 2.2, 18), CFrame = cf * CFrame.new(0, 1.1, -length * 0.5 - 9), Color = interior, Material = Enum.Material.DiamondPlate, Parent = m })
+
+	-- Paredes curvas segmentadas y techo hueco (altura libre 16 studs)
+	makePart({ Name = "HullLeft", Size = Vector3.new(2.6, 15, length), CFrame = cf * CFrame.new(-width * 0.5 - 1, 8.5, 0), Color = skin, Material = Enum.Material.Metal, Parent = m })
+	makePart({ Name = "HullRight", Size = Vector3.new(2.6, 15, length), CFrame = cf * CFrame.new(width * 0.5 + 1, 8.5, 0), Color = skin, Material = Enum.Material.Metal, Parent = m })
+	makePart({ Name = "HullStripeL", Size = Vector3.new(2.8, 2.4, length), CFrame = cf * CFrame.new(-width * 0.5 - 1, 10, 0), Color = stripe, Material = Enum.Material.SmoothPlastic, CanCollide = false, Parent = m })
+	makePart({ Name = "HullStripeR", Size = Vector3.new(2.8, 2.4, length), CFrame = cf * CFrame.new(width * 0.5 + 1, 10, 0), Color = stripe, Material = Enum.Material.SmoothPlastic, CanCollide = false, Parent = m })
+	makePart({ Name = "HullCeiling", Size = Vector3.new(width + 4.5, 2.6, length), CFrame = cf * CFrame.new(0, 17.2, 0), Color = skin, Material = Enum.Material.Metal, Parent = m })
+
+	-- Costillas estructurales internas con luces ámbar de emergencia
+	for z = -44, 44, 22 do
+		makePart({ Name = "CargoRib", Size = Vector3.new(width + 0.5, 1.2, 1.6), CFrame = cf * CFrame.new(0, 15.3, z), Color = Color3.fromRGB(52, 56, 62), Material = Enum.Material.Metal, CanCollide = false, Parent = m })
+		local lamp = makePart({ Name = "CargoBeacon", Size = Vector3.new(3.0, 0.6, 1.2), CFrame = cf * CFrame.new(0, 14.5, z), Color = Color3.fromRGB(255, 185, 65), Material = Enum.Material.Neon, CanCollide = false, Parent = m })
+		if z == 0 then
+			local pl = Instance.new("PointLight")
+			pl.Color = Color3.fromRGB(255, 195, 95)
+			pl.Range = 55
+			pl.Brightness = 1.8
+			pl.Shadows = false
+			pl.Parent = lamp
+		end
+	end
+	return m
+end
+
+-- Canyonlands: Arco monumental natural de roca roja (se pasa manejando por debajo) y Géiser de vapor
+function ArenaProps.BuildNaturalStoneArch(parent: Instance, cf: CFrame): Model
+	local m = Instance.new("Model")
+	m.Name = "NaturalStoneArch"
+	m.Parent = parent
+
+	local redRock = Color3.fromRGB(168, 82, 52)
+	local darkRock = Color3.fromRGB(142, 66, 42)
+	local pillarL = makePart({ Name = "ArchPillarL", Size = Vector3.new(22, 30, 24), CFrame = cf * CFrame.new(-36, 15, 0), Color = darkRock, Material = Enum.Material.Sandstone, Parent = m })
+	m.PrimaryPart = pillarL
+	makePart({ Name = "ArchPillarR", Size = Vector3.new(22, 30, 24), CFrame = cf * CFrame.new(36, 15, 0), Color = darkRock, Material = Enum.Material.Sandstone, Parent = m })
+	makeWedge({ Name = "ArchButtressL", Size = Vector3.new(22, 22, 18), CFrame = cf * CFrame.new(-54, 11, 0) * CFrame.Angles(0, math.rad(90), 0), Color = redRock, Material = Enum.Material.Sandstone, Parent = m })
+	makeWedge({ Name = "ArchButtressR", Size = Vector3.new(22, 22, 18), CFrame = cf * CFrame.new(54, 11, 0) * CFrame.Angles(0, math.rad(-90), 0), Color = redRock, Material = Enum.Material.Sandstone, Parent = m })
+	makePart({ Name = "ArchCorbelL", Size = Vector3.new(24, 9, 21), CFrame = cf * CFrame.new(-22, 31, 0) * CFrame.Angles(0, 0, math.rad(-22)), Color = redRock, Material = Enum.Material.Sandstone, Parent = m })
+	makePart({ Name = "ArchCorbelR", Size = Vector3.new(24, 9, 21), CFrame = cf * CFrame.new(22, 31, 0) * CFrame.Angles(0, 0, math.rad(22)), Color = redRock, Material = Enum.Material.Sandstone, Parent = m })
+	makePart({ Name = "ArchSpanTop", Size = Vector3.new(64, 9.5, 22), CFrame = cf * CFrame.new(0, 36, 0), Color = redRock, Material = Enum.Material.Sandstone, Parent = m })
+	return m
+end
+
+function ArenaProps.BuildSteamGeyser(parent: Instance, pos: Vector3): (Part, ParticleEmitter)
+	local rim = makePart({
+		Name = "GeyserCrater",
+		Size = Vector3.new(2.2, 16, 16),
+		CFrame = CFrame.new(pos.X, 1.1, pos.Z) * CFrame.Angles(0, 0, math.rad(90)),
+		Color = Color3.fromRGB(128, 76, 54),
+		Material = Enum.Material.Rock,
+		Shape = Enum.PartType.Cylinder,
+		CanCollide = false,
+		Parent = parent,
+	})
+	local vent = makePart({
+		Name = "GeyserVent",
+		Size = Vector3.new(2.5, 9.5, 9.5),
+		CFrame = CFrame.new(pos.X, 1.25, pos.Z) * CFrame.Angles(0, 0, math.rad(90)),
+		Color = Color3.fromRGB(85, 215, 235),
+		Material = Enum.Material.Neon,
+		Shape = Enum.PartType.Cylinder,
+		CanCollide = false,
+		Parent = parent,
+	})
+	local steam = Instance.new("ParticleEmitter")
+	steam.Name = "GeyserSteam"
+	steam.Color = ColorSequence.new(Color3.fromRGB(235, 248, 255))
+	steam.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 3.5),
+		NumberSequenceKeypoint.new(0.5, 9),
+		NumberSequenceKeypoint.new(1, 16),
+	})
+	steam.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.25),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	steam.Lifetime = NumberRange.new(0.9, 1.5)
+	steam.Rate = 55
+	steam.Speed = NumberRange.new(38, 56)
+	steam.EmissionDirection = Enum.NormalId.Right
+	steam.SpreadAngle = Vector2.new(14, 14)
+	steam.Enabled = false
+	steam.Parent = vent
+	local _ = rim
+	return vent, steam
+end
+
+-- Oil Fields: "Caballito de petróleo" animado (Pumpjack) y puente de tuberías con antorcha de gas
+function ArenaProps.BuildAnimatedPumpjack(parent: Instance, cf: CFrame): (Model, Model, CFrame)
+	local m = Instance.new("Model")
+	m.Name = "OilPumpjack"
+	m.Parent = parent
+
+	local rustDark = Color3.fromRGB(52, 54, 60)
+	local indYellow = Color3.fromRGB(232, 168, 38)
+	local pad = makePart({ Name = "PumpPad", Size = Vector3.new(16, 1.6, 32), CFrame = cf * CFrame.new(0, 0.8, 0), Color = Color3.fromRGB(110, 108, 104), Material = Enum.Material.Concrete, Parent = m })
+	m.PrimaryPart = pad
+	makePart({ Name = "SampsonPostL", Size = Vector3.new(1.8, 17, 1.8), CFrame = cf * CFrame.new(-3.2, 9, 0) * CFrame.Angles(0, 0, math.rad(-10)), Color = rustDark, Material = Enum.Material.Metal, Parent = m })
+	makePart({ Name = "SampsonPostR", Size = Vector3.new(1.8, 17, 1.8), CFrame = cf * CFrame.new(3.2, 9, 0) * CFrame.Angles(0, 0, math.rad(10)), Color = rustDark, Material = Enum.Material.Metal, Parent = m })
+	makePart({ Name = "Wellhead", Size = Vector3.new(3.2, 6, 3.2), CFrame = cf * CFrame.new(0, 4, -12), Color = Color3.fromRGB(185, 48, 36), Material = Enum.Material.Metal, Parent = m })
+
+	local beamModel = Instance.new("Model")
+	beamModel.Name = "WalkingBeam"
+	beamModel.Parent = m
+	local pivotCF = cf * CFrame.new(0, 17.5, 0)
+	local beam = makePart({ Name = "MainBeam", Size = Vector3.new(2.8, 3.2, 26), CFrame = pivotCF, Color = indYellow, Material = Enum.Material.Metal, CanCollide = false, Parent = beamModel })
+	beamModel.PrimaryPart = beam
+	local horseHead = makePart({ Name = "HorseHead", Size = Vector3.new(3.4, 8.5, 4.8), CFrame = pivotCF * CFrame.new(0, -1.8, -12.5) * CFrame.Angles(math.rad(18), 0, 0), Color = indYellow, Material = Enum.Material.Metal, CanCollide = false, Parent = beamModel })
+	horseHead.Anchored = false
+	local w1 = Instance.new("WeldConstraint")
+	w1.Part0 = beam
+	w1.Part1 = horseHead
+	w1.Parent = horseHead
+	local counterWeight = makePart({ Name = "CounterWeight", Size = Vector3.new(5.2, 5.2, 6.5), CFrame = pivotCF * CFrame.new(0, -1.5, 11.5), Color = rustDark, Material = Enum.Material.Metal, CanCollide = false, Parent = beamModel })
+	counterWeight.Anchored = false
+	local w2 = Instance.new("WeldConstraint")
+	w2.Part0 = beam
+	w2.Part1 = counterWeight
+	w2.Parent = counterWeight
+
+	return m, beamModel, pivotCF
+end
+
+function ArenaProps.BuildPipeBridgeWithFlare(parent: Instance, cf: CFrame): Model
+	local m = Instance.new("Model")
+	m.Name = "RefineryPipeBridge"
+	m.Parent = parent
+
+	local steel = Color3.fromRGB(76, 80, 88)
+	local pipeCol = Color3.fromRGB(168, 172, 178)
+	local colL = makePart({ Name = "BridgeColL", Size = Vector3.new(5, 22, 8), CFrame = cf * CFrame.new(-32, 11, 0), Color = steel, Material = Enum.Material.Metal, Parent = m })
+	m.PrimaryPart = colL
+	makePart({ Name = "BridgeColR", Size = Vector3.new(5, 22, 8), CFrame = cf * CFrame.new(32, 11, 0), Color = steel, Material = Enum.Material.Metal, Parent = m })
+	for _, pz in ipairs({ -2.4, 2.4 }) do
+		makePart({ Name = "OverheadPipe", Size = Vector3.new(70, 3.6, 3.6), CFrame = cf * CFrame.new(0, 21, pz), Color = pipeCol, Material = Enum.Material.Metal, Shape = Enum.PartType.Cylinder, Parent = m })
+	end
+	local flareStack = makePart({ Name = "FlareStack", Size = Vector3.new(26, 2.4, 2.4), CFrame = cf * CFrame.new(32, 34, 0) * CFrame.Angles(0, 0, math.rad(90)), Color = steel, Material = Enum.Material.Metal, Shape = Enum.PartType.Cylinder, CanCollide = false, Parent = m })
+	local flareTip = makePart({ Name = "FlareTip", Size = Vector3.new(3, 3, 3), CFrame = cf * CFrame.new(32, 47.5, 0), Color = Color3.fromRGB(255, 145, 35), Material = Enum.Material.Neon, Shape = Enum.PartType.Ball, CanCollide = false, Parent = m })
+	local fire = Instance.new("Fire")
+	fire.Size = 14
+	fire.Heat = 18
+	fire.Parent = flareTip
+	local light = Instance.new("PointLight")
+	light.Color = Color3.fromRGB(255, 155, 55)
+	light.Range = 65
+	light.Brightness = 2.4
+	light.Shadows = false
+	light.Parent = flareTip
+	local _ = flareStack
+	return m
+end
+
+-- Casino City: Arco luminoso de bienvenida sobre el Strip, palmeras de neón y ruleta gigante giratoria
+function ArenaProps.BuildVegasWelcomeArch(parent: Instance, cf: CFrame): Model
+	local m = Instance.new("Model")
+	m.Name = "VegasWelcomeArch"
+	m.Parent = parent
+
+	local colL = makePart({ Name = "ArchTowerL", Size = Vector3.new(5.5, 28, 5.5), CFrame = cf * CFrame.new(-34, 14, 0), Color = Color3.fromRGB(220, 175, 55), Material = Enum.Material.Metal, Parent = m })
+	m.PrimaryPart = colL
+	makePart({ Name = "ArchTowerR", Size = Vector3.new(5.5, 28, 5.5), CFrame = cf * CFrame.new(34, 14, 0), Color = Color3.fromRGB(220, 175, 55), Material = Enum.Material.Metal, Parent = m })
+	makePart({ Name = "ArchNeonTrimL", Size = Vector3.new(6.0, 26, 1.2), CFrame = cf * CFrame.new(-34, 14, 0), Color = Color3.fromRGB(255, 65, 185), Material = Enum.Material.Neon, CanCollide = false, Parent = m })
+	makePart({ Name = "ArchNeonTrimR", Size = Vector3.new(6.0, 26, 1.2), CFrame = cf * CFrame.new(34, 14, 0), Color = Color3.fromRGB(65, 230, 255), Material = Enum.Material.Neon, CanCollide = false, Parent = m })
+	local banner = makePart({ Name = "WelcomeBanner", Size = Vector3.new(74, 9, 3.2), CFrame = cf * CFrame.new(0, 27, 0), Color = Color3.fromRGB(24, 18, 42), Material = Enum.Material.SmoothPlastic, Parent = m })
+	makePart({ Name = "BannerFrame", Size = Vector3.new(75.5, 10.4, 2.4), CFrame = cf * CFrame.new(0, 27, 0), Color = Color3.fromRGB(255, 205, 55), Material = Enum.Material.Neon, CanCollide = false, Parent = m })
+	addSignGui(banner, "FABULOUS CASINO CITY", Color3.fromRGB(24, 18, 42), Color3.fromRGB(255, 225, 85), Enum.NormalId.Front)
+	addSignGui(banner, "GOOD LUCK DRIVERS!", Color3.fromRGB(24, 18, 42), Color3.fromRGB(85, 235, 255), Enum.NormalId.Back)
+	return m
+end
+
+function ArenaProps.BuildNeonPalmTree(parent: Instance, pos: Vector3, frondNeon: Color3): Model
+	local m = Instance.new("Model")
+	m.Name = "NeonPalmTree"
+	m.Parent = parent
+
+	local trunk = makePart({ Name = "PalmTrunk", Size = Vector3.new(18, 2.2, 2.2), CFrame = CFrame.new(pos.X, 9, pos.Z) * CFrame.Angles(0, 0, math.rad(90)), Color = Color3.fromRGB(118, 84, 54), Material = Enum.Material.Wood, Shape = Enum.PartType.Cylinder, Parent = m })
+	m.PrimaryPart = trunk
+	makePart({ Name = "TrunkNeonRing", Size = Vector3.new(0.8, 2.7, 2.7), CFrame = CFrame.new(pos.X, 14, pos.Z) * CFrame.Angles(0, 0, math.rad(90)), Color = frondNeon, Material = Enum.Material.Neon, Shape = Enum.PartType.Cylinder, CanCollide = false, Parent = m })
+	for f = 0, 5 do
+		local ang = math.rad(f * 60)
+		makePart({
+			Name = "PalmFrond_" .. f,
+			Size = Vector3.new(2.2, 0.45, 9.5),
+			CFrame = CFrame.new(pos.X, 18, pos.Z) * CFrame.Angles(0, ang, 0) * CFrame.new(0, -0.8, -4.6) * CFrame.Angles(math.rad(-22), 0, 0),
+			Color = Color3.fromRGB(46, 175, 88),
+			Material = Enum.Material.SmoothPlastic,
+			CanCollide = false,
+			Parent = m,
+		})
+	end
+	return m
+end
+
+-- Hoover Dam: Torres eléctricas de alta tensión y vertederos gigantes con cascada de espuma
+function ArenaProps.BuildHighVoltagePylon(parent: Instance, pos: Vector3): Model
+	local m = Instance.new("Model")
+	m.Name = "HighVoltagePylon"
+	m.Parent = parent
+
+	local steel = Color3.fromRGB(88, 96, 106)
+	local core = makePart({ Name = "PylonMast", Size = Vector3.new(4.5, 44, 4.5), CFrame = CFrame.new(pos.X, 22, pos.Z), Color = steel, Material = Enum.Material.Metal, Parent = m })
+	m.PrimaryPart = core
+	for _, ay in ipairs({ 30, 40 }) do
+		local span = if ay == 30 then 24 else 18
+		makePart({ Name = "CrossArm", Size = Vector3.new(span, 1.6, 1.6), CFrame = CFrame.new(pos.X, ay, pos.Z), Color = steel, Material = Enum.Material.Metal, CanCollide = false, Parent = m })
+		for _, sx in ipairs({ -span * 0.46, span * 0.46 }) do
+			makePart({ Name = "Insulator", Size = Vector3.new(1.1, 3.2, 1.1), CFrame = CFrame.new(pos.X + sx, ay - 2.0, pos.Z), Color = Color3.fromRGB(135, 225, 255), Material = Enum.Material.Neon, CanCollide = false, Parent = m })
+		end
+	end
+	return m
+end
+
+function ArenaProps.BuildDamSpillwayPipe(parent: Instance, pos: Vector3)
+	local pipe = makePart({
+		Name = "SpillwayPipe",
+		Size = Vector3.new(18, 12, 12),
+		CFrame = CFrame.new(pos) * CFrame.Angles(0, math.rad(90), math.rad(-18)),
+		Color = Color3.fromRGB(72, 78, 86),
+		Material = Enum.Material.Metal,
+		Shape = Enum.PartType.Cylinder,
+		CanCollide = false,
+		Parent = parent,
+	})
+	local jet = Instance.new("ParticleEmitter")
+	jet.Name = "SpillwayWaterfall"
+	jet.Color = ColorSequence.new(Color3.fromRGB(215, 244, 255), Color3.fromRGB(120, 198, 245))
+	jet.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 5),
+		NumberSequenceKeypoint.new(0.6, 9),
+		NumberSequenceKeypoint.new(1, 14),
+	})
+	jet.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.15),
+		NumberSequenceKeypoint.new(0.8, 0.45),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	jet.Lifetime = NumberRange.new(1.1, 1.6)
+	jet.Rate = 50
+	jet.Speed = NumberRange.new(42, 58)
+	jet.EmissionDirection = Enum.NormalId.Right
+	jet.Acceleration = Vector3.new(0, -48, 0)
+	jet.SpreadAngle = Vector2.new(10, 10)
+	jet.Parent = pipe
+end
+
+-- Sand Factory: Excavadora monumental de rueda de cangilones giratoria y chicanas de contenedores
+function ArenaProps.BuildBucketWheelExcavator(parent: Instance, cf: CFrame): (Model, Model, CFrame)
+	local m = Instance.new("Model")
+	m.Name = "BucketWheelExcavator"
+	m.Parent = parent
+
+	local indYellow = Color3.fromRGB(228, 168, 38)
+	local darkSteel = Color3.fromRGB(54, 58, 64)
+
+	-- Orugas gigantes de acero
+	local treadL = makePart({ Name = "TrackL", Size = Vector3.new(7, 8, 36), CFrame = cf * CFrame.new(-11, 4, 0), Color = darkSteel, Material = Enum.Material.Metal, Parent = m })
+	m.PrimaryPart = treadL
+	makePart({ Name = "TrackR", Size = Vector3.new(7, 8, 36), CFrame = cf * CFrame.new(11, 4, 0), Color = darkSteel, Material = Enum.Material.Metal, Parent = m })
+	-- Cabina y cuerpo giratorio
+	makePart({ Name = "TurretDeck", Size = Vector3.new(24, 12, 28), CFrame = cf * CFrame.new(0, 14, 2), Color = indYellow, Material = Enum.Material.Metal, Parent = m })
+	makePart({ Name = "OperatorCab", Size = Vector3.new(8, 8, 9), CFrame = cf * CFrame.new(-9, 22, -8), Color = Color3.fromRGB(165, 215, 240), Material = Enum.Material.Glass, Transparency = 0.2, CanCollide = false, Parent = m })
+	-- Brazo largo hacia la rueda excavadora
+	makePart({ Name = "ExcavatorBoom", Size = Vector3.new(7, 6.5, 48), CFrame = cf * CFrame.new(0, 18, -32) * CFrame.Angles(math.rad(-8), 0, 0), Color = darkSteel, Material = Enum.Material.Metal, Parent = m })
+
+	local wheelModel = Instance.new("Model")
+	wheelModel.Name = "BucketWheel"
+	wheelModel.Parent = m
+	local wheelCF = cf * CFrame.new(0, 15, -58)
+	local disk = makePart({ Name = "WheelCore", Size = Vector3.new(4.5, 26, 26), CFrame = wheelCF, Color = indYellow, Material = Enum.Material.Metal, Shape = Enum.PartType.Cylinder, Parent = wheelModel })
+	wheelModel.PrimaryPart = disk
+	for b = 0, 7 do
+		local ang = math.rad(b * 45)
+		local bucket = makePart({
+			Name = "Scoop_" .. b,
+			Size = Vector3.new(5.5, 4.2, 4.8),
+			CFrame = wheelCF * CFrame.Angles(ang, 0, 0) * CFrame.new(0, 13.5, 0),
+			Color = darkSteel,
+			Material = Enum.Material.Metal,
+			CanCollide = false,
+			Parent = wheelModel,
+		})
+		bucket.Anchored = false
+		local w = Instance.new("WeldConstraint")
+		w.Part0 = disk
+		w.Part1 = bucket
+		w.Parent = bucket
+	end
+
+	return m, wheelModel, wheelCF
+end
+
+function ArenaProps.BuildContainerChicane(parent: Instance, cf: CFrame, colorBottom: Color3, colorTop: Color3): Model
+	local m = Instance.new("Model")
+	m.Name = "ShippingContainers"
+	m.Parent = parent
+
+	local c1 = makePart({ Name = "ContainerA", Size = Vector3.new(11, 11, 32), CFrame = cf * CFrame.new(-6.2, 5.5, 0), Color = colorBottom, Material = Enum.Material.CorrugatedMetal, Parent = m })
+	m.PrimaryPart = c1
+	makePart({ Name = "ContainerB", Size = Vector3.new(11, 11, 32), CFrame = cf * CFrame.new(6.2, 5.5, 0), Color = Color3.fromRGB(58, 92, 136), Material = Enum.Material.CorrugatedMetal, Parent = m })
+	makePart({ Name = "ContainerTop", Size = Vector3.new(11, 11, 32), CFrame = cf * CFrame.new(0, 16.5, 0) * CFrame.Angles(0, math.rad(6), 0), Color = colorTop, Material = Enum.Material.CorrugatedMetal, Parent = m })
+	return m
+end
+
+-- Secret Base: Cápsula criogénica alienígena luminosa (destructible)
+function ArenaProps.BuildCryoContainmentPod(parent: Instance, pos: Vector3): Model
+	local m = Instance.new("Model")
+	m.Name = "AlienCryoPod"
+	m.Parent = parent
+
+	local metal = Color3.fromRGB(62, 70, 82)
+	local base = makePart({ Name = "PodBase", Size = Vector3.new(3.0, 12, 12), CFrame = CFrame.new(pos.X, 1.5, pos.Z) * CFrame.Angles(0, 0, math.rad(90)), Color = metal, Material = Enum.Material.Metal, Shape = Enum.PartType.Cylinder, Parent = m })
+	m.PrimaryPart = base
+	makePart({ Name = "PodGlass", Size = Vector3.new(15, 9.5, 9.5), CFrame = CFrame.new(pos.X, 10.5, pos.Z) * CFrame.Angles(0, 0, math.rad(90)), Color = Color3.fromRGB(95, 245, 215), Material = Enum.Material.Glass, Transparency = 0.35, Shape = Enum.PartType.Cylinder, Parent = m })
+	makePart({ Name = "PodCore", Size = Vector3.new(4.5, 6.5, 4.5), CFrame = CFrame.new(pos.X, 10.5, pos.Z), Color = Color3.fromRGB(65, 255, 175), Material = Enum.Material.Neon, Shape = Enum.PartType.Ball, CanCollide = false, Parent = m })
+	makePart({ Name = "PodCap", Size = Vector3.new(2.6, 12, 12), CFrame = CFrame.new(pos.X, 19.2, pos.Z) * CFrame.Angles(0, 0, math.rad(90)), Color = metal, Material = Enum.Material.Metal, Shape = Enum.PartType.Cylinder, Parent = m })
+
+	m:SetAttribute("Health", 35)
+	CollectionService:AddTag(m, "DestructibleStructure")
 	return m
 end
 
