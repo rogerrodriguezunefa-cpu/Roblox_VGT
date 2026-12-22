@@ -942,13 +942,47 @@ arenaBuilders.SecretBase = function(arena)
 	ArenaProps.BuildRadarTower(arena, Vector3.new(-320, 0, 240))
 	ArenaProps.BuildRadarTower(arena, Vector3.new(320, 0, -240))
 
-	-- Platillo alienígena flotante en el centro
-	local saucer = createBlock({ Name = "AlienSaucerProp", Size = Vector3.new(10, 62, 62), CFrame = CFrame.new(0, 26, 0) * CFrame.Angles(0, 0, math.rad(90)), Color = Color3.fromRGB(95, 112, 122), Material = Enum.Material.Metal, Parent = arena })
+	-- Platillo alienígena flotante en el centro con iluminación inferior hacia la pista
+	local saucer = createBlock({ Name = "AlienSaucerProp", Size = Vector3.new(10, 62, 62), CFrame = CFrame.new(0, 26, 0) * CFrame.Angles(0, 0, math.rad(90)), Color = Color3.fromRGB(115, 132, 144), Material = Enum.Material.Metal, Parent = arena })
 	saucer.Shape = Enum.PartType.Cylinder
 	local ring = createBlock({ Name = "SaucerRing", Size = Vector3.new(3, 66, 66), CFrame = CFrame.new(0, 25, 0) * CFrame.Angles(0, 0, math.rad(90)), Color = Color3.fromRGB(95, 255, 210), Material = Enum.Material.Neon, CanCollide = false, Parent = arena })
 	ring.Shape = Enum.PartType.Cylinder
+	local saucerLight = Instance.new("PointLight")
+	saucerLight.Color = Color3.fromRGB(115, 255, 225)
+	saucerLight.Range = 110
+	saucerLight.Brightness = 2.6
+	saucerLight.Shadows = false
+	saucerLight.Parent = ring
 	local dome = createBlock({ Name = "SaucerDome", Size = Vector3.new(26, 18, 26), CFrame = CFrame.new(0, 32, 0), Color = Color3.fromRGB(130, 255, 235), Material = Enum.Material.Glass, Transparency = 0.25, CanCollide = false, Parent = arena })
 	dome.Shape = Enum.PartType.Ball
+
+	-- 4 torres de reflectores militares iluminando la zona central
+	for i, flPos in ipairs({
+		Vector3.new(-190, 0, -190),
+		Vector3.new(190, 0, -190),
+		Vector3.new(-190, 0, 190),
+		Vector3.new(190, 0, 190),
+	}) do
+		createBlock({ Name = "FloodPole_" .. i, Size = Vector3.new(2.2, 42, 2.2), CFrame = CFrame.new(flPos.X, 21, flPos.Z), Color = Color3.fromRGB(72, 78, 86), Material = Enum.Material.Metal, Parent = arena })
+		local head = createBlock({ Name = "FloodHead_" .. i, Size = Vector3.new(12, 3.2, 3.2), CFrame = CFrame.lookAt(Vector3.new(flPos.X, 42.5, flPos.Z), Vector3.new(0, 42.5, 0)), Color = Color3.fromRGB(220, 248, 255), Material = Enum.Material.Neon, CanCollide = false, Parent = arena })
+		local pl = Instance.new("PointLight")
+		pl.Color = Color3.fromRGB(205, 242, 255)
+		pl.Range = 95
+		pl.Brightness = 2.0
+		pl.Shadows = false
+		pl.Parent = head
+	end
+
+	-- Luces interiores de ambos hangares abiertos
+	for i, hPos in ipairs({ Vector3.new(-250, 24, -220), Vector3.new(250, 24, 220) }) do
+		local hLamp = createBlock({ Name = "HangarLamp_" .. i, Size = Vector3.new(18, 1.2, 6), CFrame = CFrame.new(hPos), Color = Color3.fromRGB(210, 245, 255), Material = Enum.Material.Neon, CanCollide = false, Parent = arena })
+		local hl = Instance.new("PointLight")
+		hl.Color = Color3.fromRGB(200, 240, 255)
+		hl.Range = 80
+		hl.Brightness = 1.9
+		hl.Shadows = false
+		hl.Parent = hLamp
+	end
 
 	-- 4 propulsores alienígenas en la pista
 	for i, bPos in ipairs({ Vector3.new(-130, 0.4, 0), Vector3.new(130, 0.4, 0), Vector3.new(0, 0.4, -130), Vector3.new(0, 0.4, 130) }) do

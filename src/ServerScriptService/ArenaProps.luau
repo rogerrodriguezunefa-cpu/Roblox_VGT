@@ -101,6 +101,7 @@ end
 function ArenaProps.ApplyAtmosphere(arenaId: string, clockTime: number)
 	Lighting.ClockTime = clockTime
 	Lighting.GlobalShadows = true
+	Lighting.Ambient = Color3.fromRGB(70, 70, 70)
 
 	local atmo = getOrCreateEffect("Atmosphere", "V8_Atmosphere") :: Atmosphere
 	local bloom = getOrCreateEffect("BloomEffect", "V8_Bloom") :: BloomEffect
@@ -162,18 +163,21 @@ function ArenaProps.ApplyAtmosphere(arenaId: string, clockTime: number)
 		sunRays.Intensity = 0
 		cc.Saturation = 0.22
 	elseif arenaId == "SecretBase" then
-		Lighting.Brightness = 1.2
-		Lighting.OutdoorAmbient = Color3.fromRGB(38, 52, 58)
-		atmo.Density = 0.34
-		atmo.Offset = 0.05
-		atmo.Color = Color3.fromRGB(42, 72, 68)
-		atmo.Decay = Color3.fromRGB(18, 28, 36)
-		atmo.Glare = 0
-		atmo.Haze = 1.6
-		bloom.Threshold = 0.9
-		bloom.Intensity = 0.55
+		Lighting.Brightness = 2.0
+		Lighting.OutdoorAmbient = Color3.fromRGB(92, 118, 128)
+		Lighting.Ambient = Color3.fromRGB(64, 84, 92)
+		atmo.Density = 0.22
+		atmo.Offset = 0.1
+		atmo.Color = Color3.fromRGB(95, 138, 135)
+		atmo.Decay = Color3.fromRGB(42, 62, 74)
+		atmo.Glare = 0.05
+		atmo.Haze = 0.9
+		bloom.Threshold = 0.95
+		bloom.Intensity = 0.45
 		sunRays.Intensity = 0
-		cc.TintColor = Color3.fromRGB(215, 245, 230)
+		cc.Brightness = 0.08
+		cc.Contrast = 0.08
+		cc.TintColor = Color3.fromRGB(228, 248, 240)
 	elseif arenaId == "HooverDam" then
 		Lighting.Brightness = 2.7
 		Lighting.OutdoorAmbient = Color3.fromRGB(122, 128, 138)

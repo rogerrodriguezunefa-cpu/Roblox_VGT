@@ -430,10 +430,10 @@ Config.ARENAS = {
 		Location = "Nevada (Extra)",
 		Description = "Base subterránea Área 51 con naves alienígenas y propulsores.",
 		Unlockable = true,
-		FloorColor = Color3.fromRGB(58, 62, 72),
+		FloorColor = Color3.fromRGB(82, 88, 98),
 		FloorMaterial = Enum.Material.Metal,
-		WallColor = Color3.fromRGB(40, 44, 52),
-		ClockTime = 2,
+		WallColor = Color3.fromRGB(58, 64, 74),
+		ClockTime = 21.5,
 	},
 }
 
