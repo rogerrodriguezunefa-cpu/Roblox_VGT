@@ -8,6 +8,7 @@ local ServerScriptService = game:GetService("ServerScriptService")
 
 local VehicleHealthService = require(ServerScriptService:WaitForChild("VehicleHealthService"))
 local ArenaDestructionService = require(ServerScriptService:WaitForChild("ArenaDestructionService"))
+local AudioBus = require(ServerScriptService:WaitForChild("AudioBus"))
 
 -- Helper para detectar vehículo
 local function getVehicleFromPart(part: BasePart): Model?
@@ -39,6 +40,7 @@ local function detonateTank(tank: Instance)
 	exp.BlastPressure = 0
 	exp.DestroyJointRadiusPercent = 0
 	exp.Parent = workspace
+	AudioBus.Emit("ExplosionLarge", pos)
 
 	-- Dañar autos y edificios cercanos
 	ArenaDestructionService.DamageStructuresInRadius(pos, 28, 100)

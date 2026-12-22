@@ -10,6 +10,7 @@ local ServerScriptService = game:GetService("ServerScriptService")
 local ProjectileModels = ReplicatedStorage:WaitForChild("ProjectileModels")
 local VehicleHealthService = require(ServerScriptService:WaitForChild("VehicleHealthService"))
 local ArenaDestructionService = require(ServerScriptService:WaitForChild("ArenaDestructionService"))
+local AudioBus = require(ServerScriptService:WaitForChild("AudioBus"))
 
 local ProjectileService = {}
 
@@ -79,6 +80,7 @@ local function detonateProjectile(position: Vector3, radius: number, maxDamage: 
 	explosion.BlastPressure = 400000
 	explosion.DestroyJointRadiusPercent = 0 -- Evitar que destruya autos de golpe sin usar VehicleHealthService
 	explosion.Parent = workspace
+	AudioBus.Emit(if radius >= 20 then "ExplosionLarge" else "ExplosionMedium", position)
 
 	-- Buscar vehículos dentro del radio de explosión y dañar estructuras destructibles
 	ArenaDestructionService.DamageStructuresInRadius(position, radius, maxDamage)
@@ -134,6 +136,7 @@ function ProjectileService.SpawnHomingMissile(originCFrame: CFrame, targetVehicl
 	missile.Anchored = false
 	missile.Massless = true
 	missile.Parent = workspace
+	AudioBus.Emit("Weapon_Interceptor", originCFrame.Position)
 
 	-- Física de vuelo constante
 	local attachment = Instance.new("Attachment")
@@ -213,6 +216,7 @@ function ProjectileService.SpawnBouncingTire(originCFrame: CFrame, attackerVehic
 	-- Propiedades físicas para que rebote fuertemente por toda la arena
 	tire.CustomPhysicalProperties = PhysicalProperties.new(1, 0, 1.0, 1, 1) -- Elasticity = 1.0 (rebote máximo)
 	tire.Parent = workspace
+	AudioBus.Emit("Special_SteelBelted", originCFrame.Position)
 
 	-- Impulso inicial hacia adelante
 	tire.AssemblyLinearVelocity = originCFrame.LookVector * speed + Vector3.new(0, 15, 0)
@@ -235,6 +239,7 @@ function ProjectileService.SpawnBouncingTire(originCFrame: CFrame, attackerVehic
 		elseif hitPart.CanCollide then
 			-- Si choca contra pared o suelo, cuenta un rebote
 			bounces += 1
+			AudioBus.Emit("TireBounce", tire.Position, 1.0, "ptb_" .. tostring(tire), 0.16)
 			if bounces >= maxBounces then
 				hasDetonated = true
 				detonateProjectile(tire.Position, 18, damage, attackerVehicle, attackerPlayer)
@@ -265,6 +270,7 @@ function ProjectileService.DropMine(dropPosition: Vector3, attackerVehicle: Mode
 	mine.Anchored = true
 	mine.CanCollide = false
 	mine.Parent = workspace
+	AudioBus.Emit("Weapon_MineDrop", dropPosition)
 
 	local isArmed = false
 	local hasDetonated = false
@@ -273,6 +279,7 @@ function ProjectileService.DropMine(dropPosition: Vector3, attackerVehicle: Mode
 	task.delay(1, function()
 		if mine.Parent then
 			isArmed = true
+			AudioBus.Emit("Weapon_MineArm", mine.Position)
 		end
 	end)
 

@@ -3,6 +3,8 @@ local Debris = game:GetService("Debris")
 local ServerScriptService = game:GetService("ServerScriptService")
 local Workspace = game:GetService("Workspace")
 
+local AudioBus = require(ServerScriptService:WaitForChild("AudioBus"))
+
 local DestructionSystem = {}
 
 local function getRootDestructible(inst: Instance): BasePart?
@@ -38,6 +40,7 @@ function DestructionSystem.DetonateChain(center: Vector3, radius: number, damage
 	exp.BlastPressure = 0
 	exp.DestroyJointRadiusPercent = 0
 	exp.Parent = Workspace
+	AudioBus.Emit("ExplosionLarge", center)
 
 	local params = OverlapParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude

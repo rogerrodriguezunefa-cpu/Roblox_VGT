@@ -1,6 +1,9 @@
 local Debris = game:GetService("Debris")
 local RunService = game:GetService("RunService")
+local ServerScriptService = game:GetService("ServerScriptService")
 local Workspace = game:GetService("Workspace")
+
+local AudioBus = require(ServerScriptService:WaitForChild("AudioBus"))
 
 local SpecialWeapons = {}
 
@@ -74,6 +77,7 @@ local handlers: { [string]: (ctx: CombatContext) -> () } = {}
 -- 1. Rattler (Chassey Blue) - Gridlock: Inmoviliza al rival
 handlers.Rattler = function(ctx)
 	local startPos = ctx.MuzzlePos
+	AudioBus.Emit("Special_Rattler", startPos)
 	local dir = ctx.AimDir
 	local rayParams = RaycastParams.new()
 	rayParams.FilterType = Enum.RaycastFilterType.Exclude
@@ -105,6 +109,7 @@ end
 
 -- 2. Clydesdale (Slick Clyde) - Lightning Bolt: Rayo eléctrico de largo alcance
 handlers.Clydesdale = function(ctx)
+	AudioBus.Emit("Special_Clydesdale", ctx.MuzzlePos)
 	raycastBeam(ctx, ctx.MuzzlePos, ctx.AimDir, 240, 48, Color3.fromRGB(160, 225, 255), 0.65, 0.22, 8)
 end
 
@@ -122,6 +127,7 @@ handlers.Strider = function(ctx)
 			local startPos = if core then core.Position else c.Position + Vector3.new(0, 2.0 * scale, 0) + c.CFrame.LookVector * (5.5 * scale)
 			local spread = Vector3.new((math.random() - 0.5) * 0.05, (math.random() - 0.5) * 0.02, (math.random() - 0.5) * 0.05)
 			local dir = (c.CFrame.LookVector + spread).Unit
+			AudioBus.Emit("Special_StriderShot", startPos)
 			raycastBeam(ctx, startPos, dir, 210, 7, Color3.fromRGB(255, 115, 175), 0.25, 0.08)
 			task.wait(0.07)
 		end
@@ -132,6 +138,7 @@ end
 handlers.Jefferson = function(ctx)
 	local chassis = ctx.ShooterCar.PrimaryPart :: BasePart
 	local pos = chassis.Position
+	AudioBus.Emit("Special_Jefferson", pos)
 
 	local ring = Instance.new("Part")
 	ring.Name = "BassQuakeRing"
@@ -165,6 +172,7 @@ end
 -- 5. Van (Dave) - Invasion: Invoca platillos voladores que atacan con láser
 handlers.Van = function(ctx)
 	local chassis = ctx.ShooterCar.PrimaryPart :: BasePart
+	AudioBus.Emit("Special_VanDeploy", chassis.Position)
 	for _, side in ipairs({ -7, 7 }) do
 		local ufo = Instance.new("Part")
 		ufo.Name = "InvasionUFO"
@@ -189,6 +197,7 @@ handlers.Van = function(ctx)
 					local target = ctx.FindNearestEnemy(ctx.ShooterCar, ufo.Position, c.CFrame.LookVector)
 					if target and target.PrimaryPart then
 						local dir = (target.PrimaryPart.Position - ufo.Position).Unit
+						AudioBus.Emit("Special_VanLaser", ufo.Position)
 						raycastBeam(ctx, ufo.Position, dir, 180, 10, Color3.fromRGB(85, 255, 130), 0.35, 0.14)
 					end
 				end
@@ -204,6 +213,7 @@ end
 -- 6. MothTruck (Convoy) - Steel Belted: Neumáticos explosivos que rebotan
 handlers.MothTruck = function(ctx)
 	local chassis = ctx.ShooterCar.PrimaryPart :: BasePart
+	AudioBus.Emit("Special_SteelBelted", chassis.Position)
 	for _, xOff in ipairs({ -2.5, 2.5 }) do
 		local tire = Instance.new("Part")
 		tire.Name = "SteelBeltedTire"
@@ -226,6 +236,8 @@ handlers.MothTruck = function(ctx)
 				exploded = true
 				ctx.ExplodeAt(tire.Position, 16, 50, ctx.ShooterCar, ctx.Player, 10000)
 				tire:Destroy()
+			elseif hit.CanCollide and not hit:IsDescendantOf(ctx.ShooterCar) then
+				AudioBus.Emit("TireBounce", tire.Position, 1.0, "tb_" .. tostring(tire), 0.18)
 			end
 		end)
 
@@ -243,6 +255,7 @@ end
 handlers.Glenn4x4 = function(ctx)
 	local chassis = ctx.ShooterCar.PrimaryPart :: BasePart
 	local startPos = ctx.MuzzlePos
+	AudioBus.Emit("Special_Glenn4x4", startPos)
 	for _, ang in ipairs({ -0.25, 0, 0.25 }) do
 		local dir = (ctx.AimDir + chassis.CFrame.RightVector * ang).Unit
 		ctx.SpawnProjectile({
@@ -264,12 +277,14 @@ end
 
 -- 8. Palomino (Houston 3) - Super Fantastic Death Ray: Rayo láser concentrado
 handlers.Palomino = function(ctx)
+	AudioBus.Emit("Special_Palomino", ctx.MuzzlePos)
 	raycastBeam(ctx, ctx.MuzzlePos, ctx.AimDir, 220, 65, Color3.fromRGB(255, 50, 50), 1.3, 0.35, 14)
 end
 
 -- 9. Leprechaun (Boogie) - Disco Inferno: Bola disco flotante que dispara rayos láser
 handlers.Leprechaun = function(ctx)
 	local chassis = ctx.ShooterCar.PrimaryPart :: BasePart
+	AudioBus.Emit("Special_LeprechaunDeploy", chassis.Position)
 	local ball = Instance.new("Part")
 	ball.Name = "DiscoBall"
 	ball.Shape = Enum.PartType.Ball
@@ -301,6 +316,7 @@ handlers.Leprechaun = function(ctx)
 				local target = ctx.FindNearestEnemy(ctx.ShooterCar, ball.Position, c.CFrame.LookVector)
 				if target and target.PrimaryPart then
 					local dir = (target.PrimaryPart.Position - ball.Position).Unit
+					AudioBus.Emit("Special_DiscoLaser", ball.Position)
 					raycastBeam(ctx, ball.Position, dir, 170, 9, ball.Color, 0.4, 0.14)
 				end
 			end
@@ -316,6 +332,7 @@ end
 handlers.StagPickup = function(ctx)
 	local chassis = ctx.ShooterCar.PrimaryPart :: BasePart
 	local startPos = ctx.MuzzlePos
+	AudioBus.Emit("Special_StagPickup", startPos)
 	for i = 1, 5 do
 		local spread = (i - 3) * 0.2
 		local dir = (ctx.AimDir + chassis.CFrame.RightVector * spread + Vector3.new(0, 0.15, 0)).Unit
@@ -340,6 +357,7 @@ end
 handlers.SchoolBus = function(ctx)
 	local chassis = ctx.ShooterCar.PrimaryPart :: BasePart
 	local cloudPos = chassis.Position - chassis.CFrame.LookVector * 14
+	AudioBus.Emit("Special_SchoolBus", cloudPos)
 
 	local cloud = Instance.new("Part")
 	cloud.Name = "SmogCloud"
@@ -387,6 +405,7 @@ handlers.Manta = function(ctx)
 			end
 			local c = ctx.ShooterCar.PrimaryPart
 			local startPos = c.Position + Vector3.new(0, 2.2, 0) + c.CFrame.LookVector * 6
+			AudioBus.Emit("Special_MantaFlame", startPos)
 			local flame = Instance.new("Part")
 			flame.Name = "ScorcherFlame"
 			flame.Shape = Enum.PartType.Ball
@@ -423,6 +442,7 @@ end
 handlers.LuxoSaucer = function(ctx)
 	local chassis = ctx.ShooterCar.PrimaryPart :: BasePart
 	local startPos = ctx.MuzzlePos
+	AudioBus.Emit("Special_LuxoSaucer", startPos)
 	local colors = {
 		Color3.fromRGB(110, 255, 240),
 		Color3.fromRGB(220, 100, 255),

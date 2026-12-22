@@ -1,10 +1,12 @@
 local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local ServerScriptService = game:GetService("ServerScriptService")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
+local AudioBus = require(ServerScriptService:WaitForChild("AudioBus"))
 
 local pickupFolder = Instance.new("Folder")
 pickupFolder.Name = "Pickups"
@@ -264,6 +266,11 @@ local function createPickup(pickupType: PickupType, position: Vector3)
 		end
 
 		if consumed then
+			local sfxKey = if pickupType == "Repair"
+				then "PickupRepair"
+				elseif pickupType == "SpecialCrate" then "PickupSpecial"
+				else "PickupWeapon"
+			AudioBus.Emit(sfxKey, pad.Position)
 			pad:SetAttribute("Available", false)
 			setVisualVisible(visualModel, baseRing, false)
 			billboard.Enabled = false

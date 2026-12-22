@@ -1,7 +1,10 @@
 local CollectionService = game:GetService("CollectionService")
 local Debris = game:GetService("Debris")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerScriptService = game:GetService("ServerScriptService")
 local Workspace = game:GetService("Workspace")
+
+local AudioBus = require(ServerScriptService:WaitForChild("AudioBus"))
 
 local VehicleHealthService = {}
 
@@ -30,6 +33,7 @@ local function detachRandomPiece(vehicleModel: Model, impactPos: Vector3)
 
 	local chosenPiece = pieces[math.random(1, #pieces)]
 	chosenPiece.Parent = Workspace
+	AudioBus.Emit("PieceDetach", impactPos)
 
 	local chassis = vehicleModel.PrimaryPart
 	for _, item in ipairs(chosenPiece:GetDescendants()) do
@@ -85,6 +89,7 @@ local function explodeVehicle(vehicleModel: Model)
 	explosion.BlastPressure = 0
 	explosion.DestroyJointRadiusPercent = 0
 	explosion.Parent = Workspace
+	AudioBus.Emit("VehicleDestroyed", explosionPos)
 
 	for _, descendant in ipairs(vehicleModel:GetDescendants()) do
 		if descendant:IsA("WeldConstraint") or descendant:IsA("HingeConstraint") or descendant:IsA("CylindricalConstraint") then

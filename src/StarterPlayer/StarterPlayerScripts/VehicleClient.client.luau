@@ -34,8 +34,17 @@ local aliveCountVal = matchState:WaitForChild("AliveCount") :: IntValue
 local activeCar: Model? = nil
 local activeSeat: VehicleSeat? = nil
 local lockedTarget: Model? = nil
+local prevLockedTarget: Model? = nil
 local turboEnergy = Config.VEHICLE.TURBO_MAX
 local lastFireClient = 0
+local lastOverheatClickClient = 0
+
+local lockAcquireSound = Instance.new("Sound")
+lockAcquireSound.Name = "LockAcquirePing"
+lockAcquireSound.SoundId = "rbxasset://sounds/volume_slider.ogg"
+lockAcquireSound.Volume = 0.22
+lockAcquireSound.PlaybackSpeed = 1.96
+lockAcquireSound.Parent = player:WaitForChild("PlayerGui")
 
 -- Retícula 3D de fijado de objetivo (Lock-on)
 local lockGui = Instance.new("BillboardGui")
@@ -1253,6 +1262,9 @@ RunService.RenderStepped:Connect(function(dt: number)
 	else
 		turboEnergy = math.min(Config.VEHICLE.TURBO_MAX, turboEnergy + Config.VEHICLE.TURBO_REGEN * dt)
 	end
+	if (activeCar:GetAttribute("ClientTurbo") == true) ~= isTurbo then
+		activeCar:SetAttribute("ClientTurbo", isTurbo)
+	end
 
 	local baseMaxSpeed = (activeCar:GetAttribute("MaxSpeed") :: number?) or Config.VEHICLE.MAX_SPEED
 	local baseSteerAngle = (activeCar:GetAttribute("SteerAngle") :: number?) or Config.VEHICLE.STEER_ANGLE
@@ -1415,6 +1427,13 @@ RunService.RenderStepped:Connect(function(dt: number)
 		lockGui.Adornee = nil
 	end
 
+	if lockedTarget ~= prevLockedTarget then
+		if lockedTarget ~= nil then
+			lockAcquireSound:Play()
+		end
+		prevLockedTarget = lockedTarget
+	end
+
 	-- Disparo de ametralladora (PC: Clic izq/F, Consola: R1/RB, Mobile: botón FIRE)
 	local isFiring = UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
 		or UserInputService:IsKeyDown(Enum.KeyCode.F)
@@ -1426,6 +1445,9 @@ RunService.RenderStepped:Connect(function(dt: number)
 		local overheated = activeCar:GetAttribute("MGOverheated") == true and serverNow < ((activeCar:GetAttribute("MGOverheatedUntil") :: number?) or 0)
 		if not overheated and now - lastFireClient >= Config.COMBAT.MG_FIRE_RATE then
 			lastFireClient = now
+			firePrimary:FireServer(lockedTarget)
+		elseif overheated and now - lastOverheatClickClient >= 0.35 then
+			lastOverheatClickClient = now
 			firePrimary:FireServer(lockedTarget)
 		end
 	end

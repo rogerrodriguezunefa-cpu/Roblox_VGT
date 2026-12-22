@@ -11,6 +11,7 @@ local DestructionSystem = require(ServerScriptService:WaitForChild("DestructionS
 local SpecialWeapons = require(ServerScriptService:WaitForChild("SpecialWeapons"))
 local VehicleDamageFX = require(ServerScriptService:WaitForChild("VehicleDamageFX"))
 local ProjectileService = require(ServerScriptService:WaitForChild("ProjectileService"))
+local AudioBus = require(ServerScriptService:WaitForChild("AudioBus"))
 local Remotes = ReplicatedStorage:WaitForChild("Remotes")
 
 local damageBindable = Instance.new("BindableEvent")
@@ -160,6 +161,7 @@ local function destroyVehicle(car: Model)
 	explosion.BlastPressure = 0
 	explosion.DestroyJointRadiusPercent = 0
 	explosion.Parent = Workspace
+	AudioBus.Emit("VehicleDestroyed", explosionPos)
 
 	VehicleDamageFX.OnDestroyed(car)
 
@@ -300,6 +302,7 @@ firePrimary.OnServerEvent:Connect(function(player: Player, lockedTarget: Model?)
 	local overheatedUntil = (shooterCar:GetAttribute("MGOverheatedUntil") :: number?) or 0
 	if now < overheatedUntil then
 		shooterCar:SetAttribute("MGOverheated", true)
+		AudioBus.Emit("MG_OverheatClick", chassis.Position, 1.0, "ovh_" .. shooterCar.Name, 0.35)
 		return
 	elseif shooterCar:GetAttribute("MGOverheated") then
 		shooterCar:SetAttribute("MGOverheated", false)
@@ -316,6 +319,7 @@ firePrimary.OnServerEvent:Connect(function(player: Player, lockedTarget: Model?)
 	if newHeat >= 100 then
 		shooterCar:SetAttribute("MGOverheated", true)
 		shooterCar:SetAttribute("MGOverheatedUntil", now + Config.COMBAT.MG_OVERHEAT_COOLDOWN)
+		AudioBus.Emit("MG_Overheat", chassis.Position)
 	end
 
 	-- Alternar entre cañón izquierdo y derecho
@@ -376,6 +380,7 @@ local function explodeAt(pos: Vector3, radius: number, damage: number, ignoreCar
 	explosion.BlastPressure = 0
 	explosion.DestroyJointRadiusPercent = 0
 	explosion.Parent = Workspace
+	AudioBus.Emit(if radius >= 20 then "ExplosionLarge" else "ExplosionMedium", pos)
 
 	local vehiclesFolder = Workspace:FindFirstChild("ActiveVehicles")
 	if vehiclesFolder then
@@ -528,6 +533,7 @@ local function dropMineAt(shooterCar: Model, attackerPlayer: Player, sideOffset:
 	local overheatedUntil = (shooterCar:GetAttribute("MGOverheatedUntil") :: number?) or 0
 	if now < overheatedUntil then
 		shooterCar:SetAttribute("MGOverheated", true)
+		AudioBus.Emit("MG_OverheatClick", chassis.Position, 1.0, "ovh_" .. shooterCar.Name, 0.35)
 		return
 	elseif shooterCar:GetAttribute("MGOverheated") then
 		shooterCar:SetAttribute("MGOverheated", false)
@@ -544,6 +550,7 @@ local function dropMineAt(shooterCar: Model, attackerPlayer: Player, sideOffset:
 	if newHeat >= 100 then
 		shooterCar:SetAttribute("MGOverheated", true)
 		shooterCar:SetAttribute("MGOverheatedUntil", now + Config.COMBAT.MG_OVERHEAT_COOLDOWN)
+		AudioBus.Emit("MG_Overheat", chassis.Position)
 	end
 
 	local cfg = Config.WEAPONS.CATALOG.Mines
@@ -584,6 +591,7 @@ local function dropMineAt(shooterCar: Model, attackerPlayer: Player, sideOffset:
 	beacon.Material = Enum.Material.Neon
 	beacon.Color = cfg.Color
 	beacon.Parent = mine
+	AudioBus.Emit("Weapon_MineDrop", minePos)
 
 	task.spawn(function()
 		task.wait(cfg.ArmDelay)
@@ -591,6 +599,7 @@ local function dropMineAt(shooterCar: Model, attackerPlayer: Player, sideOffset:
 			return
 		end
 		beacon.Color = Color3.fromRGB(255, 45, 45)
+		AudioBus.Emit("Weapon_MineArm", minePos)
 
 		local armedAt = os.clock()
 		while mine.Parent and os.clock() - armedAt < cfg.Lifetime do
@@ -726,6 +735,7 @@ fireSpecial.OnServerEvent:Connect(function(player: Player, wantsCombo: boolean?,
 	local aimDir = (aimPoint - muzzlePos).Unit
 
 	if weaponId == "Interceptor" then
+		AudioBus.Emit("Weapon_Interceptor", muzzlePos, if isCombo then 0.92 else 1.0)
 		local angles = if isCombo then { -0.22, 0, 0.22 } else { 0 }
 		for _, ang in ipairs(angles) do
 			local dir = (aimDir + right * ang).Unit
@@ -753,6 +763,7 @@ fireSpecial.OnServerEvent:Connect(function(player: Player, wantsCombo: boolean?,
 				end
 				local curMuzzle = getMountedMuzzle(shooterCar, "RocketsPodBase", Vector3.new(0, 1.8, -7.2))
 				local curAim = (getForwardAimPoint(shooterCar, character, lockedTarget) - curMuzzle).Unit
+				AudioBus.Emit("Weapon_Rockets", curMuzzle, 1.0 + (i - 1) * 0.05)
 				spawnProjectile({
 					Name = "BullsEyeRocket",
 					Size = Vector3.new(0.8, 0.8, 3.0),
@@ -769,6 +780,7 @@ fireSpecial.OnServerEvent:Connect(function(player: Player, wantsCombo: boolean?,
 			end)
 		end
 	elseif weaponId == "Mortar" then
+		AudioBus.Emit("Weapon_Mortar", muzzlePos, if isCombo then 0.90 else 1.0)
 		local spreads = if isCombo then { -0.18, 0, 0.18 } else { 0 }
 		for _, sp in ipairs(spreads) do
 			local dir = (look + right * sp).Unit
@@ -788,6 +800,7 @@ fireSpecial.OnServerEvent:Connect(function(player: Player, wantsCombo: boolean?,
 			})
 		end
 	elseif weaponId == "Cannon" then
+		AudioBus.Emit("Weapon_Cannon", muzzlePos, if isCombo then 0.86 else 1.0)
 		spawnProjectile({
 			Name = "BruiserCannonShell",
 			Size = if isCombo then Vector3.new(2.0, 2.0, 2.0) else Vector3.new(1.4, 1.4, 1.4),
