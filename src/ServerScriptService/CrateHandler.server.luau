@@ -244,7 +244,10 @@ local function createPickup(pickupType: PickupType, position: Vector3)
 			return
 		end
 		local car = findVehicleModel(hit)
-		if not car or car:GetAttribute("Destroyed") or car:GetAttribute("IsBot") then
+		if not car or car:GetAttribute("Destroyed") then
+			return
+		end
+		if car:GetAttribute("IsBot") and pickupType == "SpecialCrate" then
 			return
 		end
 

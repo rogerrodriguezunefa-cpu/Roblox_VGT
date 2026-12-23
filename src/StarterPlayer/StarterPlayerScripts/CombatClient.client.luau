@@ -113,11 +113,20 @@ UserInputService.InputEnded:Connect(function(input: InputObject)
 	end
 end)
 
+local BEAM_STYLES: { [string]: { Color: Color3, Width: number } } = {
+	BotMG = { Color = Color3.fromRGB(255, 215, 80), Width = 0.18 },
+	Gridlock = { Color = Color3.fromRGB(45, 210, 255), Width = 0.55 },
+	Invasion = { Color = Color3.fromRGB(85, 255, 130), Width = 0.35 },
+	SuperDeathRay = { Color = Color3.fromRGB(255, 55, 55), Width = 0.85 },
+}
+
 -- Renderizar efectos visuales rápidos (Beams) replicados desde el servidor
-WeaponVFXEvent.OnClientEvent:Connect(function(originPos: Vector3, hitPos: Vector3, _weaponId: string?)
+WeaponVFXEvent.OnClientEvent:Connect(function(originPos: Vector3, hitPos: Vector3, weaponId: string?)
 	if typeof(originPos) ~= "Vector3" or typeof(hitPos) ~= "Vector3" then
 		return
 	end
+	local style = (if weaponId then BEAM_STYLES[weaponId] else nil) or { Color = Color3.fromRGB(255, 195, 75), Width = 0.25 }
+
 	local p0 = Instance.new("Part")
 	p0.Anchored, p0.CanCollide, p0.CanQuery, p0.Transparency = true, false, false, 1
 	p0.Position = originPos
@@ -133,9 +142,9 @@ WeaponVFXEvent.OnClientEvent:Connect(function(originPos: Vector3, hitPos: Vector
 	local beam = Instance.new("Beam")
 	beam.Attachment0 = a0
 	beam.Attachment1 = a1
-	beam.Width0 = 0.6
-	beam.Width1 = 0.6
-	beam.Color = ColorSequence.new(Color3.fromRGB(0, 220, 255))
+	beam.Width0 = style.Width
+	beam.Width1 = style.Width
+	beam.Color = ColorSequence.new(style.Color)
 	beam.FaceCamera = true
 	beam.Parent = p0
 

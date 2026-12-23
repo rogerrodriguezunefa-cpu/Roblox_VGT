@@ -582,7 +582,7 @@ local function applyWheelControl(car: Model, throttle: number, steer: number, sp
 	end
 end
 
-local BOT_TYPES = { "Rattler", "Manta", "Van", "StagPickup", "Scorpion", "Clydesdale" }
+local BOT_TYPES = { "Rattler", "Manta", "Van", "StagPickup", "Glenn4x4", "Clydesdale", "Strider", "Leprechaun", "MothTruck" }
 local BOT_DRIVERS = { "Sid Burn", "Molo", "Boogie", "Chassey Blue", "Loki", "John Torque" }
 
 local function spawnBot(index: number, totalSlots: number, difficultyId: string, teamId: string?, matchId: number)
