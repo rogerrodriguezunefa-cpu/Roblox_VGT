@@ -68,11 +68,12 @@ gui.IgnoreGuiInset = true
 gui.Enabled = (phaseVal.Value == "Lobby")
 gui.Parent = playerGui
 
--- Botón flotante discreto visible en el Lobby
+-- Botón flotante discreto visible en el Lobby (esquina superior derecha, sólo en Studio)
 local toggleBtn = Instance.new("TextButton")
 toggleBtn.Name = "InspectMapsBtn"
-toggleBtn.Size = UDim2.new(0, 224, 0, 34)
-toggleBtn.Position = UDim2.new(0, 14, 0, 10)
+toggleBtn.AnchorPoint = Vector2.new(1, 0)
+toggleBtn.Size = UDim2.new(0, 214, 0, 32)
+toggleBtn.Position = UDim2.new(1, -14, 0, 54)
 toggleBtn.BackgroundColor3 = Color3.fromRGB(22, 28, 42)
 toggleBtn.BackgroundTransparency = 0.1
 toggleBtn.Font = Enum.Font.GothamBold

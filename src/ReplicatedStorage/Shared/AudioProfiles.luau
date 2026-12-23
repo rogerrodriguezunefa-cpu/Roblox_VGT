@@ -428,6 +428,11 @@ AudioProfiles.WEAPON_RECIPES = {
 		{ Asset = A.PING, Volume = 0.52, Pitch = 1.45, Delay = 0.07, RollOffMax = 130 },
 		{ Asset = A.PING, Volume = 0.55, Pitch = 1.75, Delay = 0.14, RollOffMax = 130 },
 	},
+	PickupRadCoin = {
+		{ Asset = A.PING, Volume = 0.58, Pitch = 1.55, ChorusMix = 0.75, RollOffMax = 160 },
+		{ Asset = A.PING, Volume = 0.62, Pitch = 2.05, Delay = 0.07, ChorusMix = 0.75, RollOffMax = 160 },
+		{ Asset = A.PING, Volume = 0.64, Pitch = 2.45, Delay = 0.14, ChorusMix = 0.85, RollOffMax = 160 },
+	},
 }
 
 return AudioProfiles

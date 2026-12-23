@@ -110,8 +110,13 @@ activeRoomJsonVal.Name = "ActiveRoomJson"
 activeRoomJsonVal.Value = "[]"
 activeRoomJsonVal.Parent = matchState
 
--- Requerir BotAIService después de crear Remotes y MatchState
+-- Requerir BotAIService, ProgressionService y LobbyWorldBuilder después de crear Remotes y MatchState
 local BotAIService = require(ServerScriptService:WaitForChild("BotAIService"))
+local ProgressionService = require(ServerScriptService:WaitForChild("ProgressionService"))
+local LobbyWorldBuilder = require(ServerScriptService:WaitForChild("LobbyWorldBuilder"))
+
+LobbyWorldBuilder.Build()
+ProgressionService.SetRouletteSpinVisualHook(LobbyWorldBuilder.SpinPhysicalWheel)
 
 -- Carpeta de vehículos activos
 local vehiclesFolder = Instance.new("Folder")
@@ -129,6 +134,8 @@ type RoomMember = {
 
 type Room = {
 	Id: string,
+	BayIndex: number?,
+	AutoStartLeft: number?,
 	HostUserId: number,
 	HostName: string,
 	Mode: string,
@@ -442,6 +449,7 @@ local function spawnPlayerCar(player: Player, character: Model, spawnCFOverride:
 	if teamId ~= "" then
 		car:SetAttribute("Team", teamId)
 	end
+	ProgressionService.ApplyLoadoutToCar(player, car)
 	car.Parent = vehiclesFolder
 	playerCars[player] = car
 
@@ -454,6 +462,7 @@ local function spawnPlayerCar(player: Player, character: Model, spawnCFOverride:
 		handledDestruction = true
 
 		if phaseVal.Value == "EnPartida" and myMatchId == matchIdCounter then
+			ProgressionService.OnPlayerDied(player)
 			recordTeamKillScore(car)
 
 			if gameModeVal.Value == "LastCarStanding" then
@@ -722,6 +731,8 @@ local function runMatch(room: Room)
 			end
 			playerSelectedVehicle[p] = m.VehicleId
 			matchStartVehicle[p] = m.VehicleId
+			p:SetAttribute("SelectedVehicle", m.VehicleId)
+			ProgressionService.StartMatchChallenge(p)
 			table.insert(participants, { Player = p, Member = m })
 		end
 	end
@@ -830,9 +841,12 @@ local function runMatch(room: Room)
 	if modeCfg.Id == "TeamDeathmatch" then
 		local vScore = vigScoreVal.Value
 		local cScore = coyScoreVal.Value
+		local winningTeam: string? = nil
 		if vScore > cScore then
+			winningTeam = "Vigilantes"
 			winnerVal.Value = string.format("¡Ganan los VIGILANTES! (%d - %d)", vScore, cScore)
 		elseif cScore > vScore then
+			winningTeam = "Coyotes"
 			winnerVal.Value = string.format("¡Ganan los COYOTES! (%d - %d)", cScore, vScore)
 		else
 			local vigDmg = 0
@@ -846,17 +860,28 @@ local function runMatch(room: Room)
 				end
 			end
 			if vigDmg > coyDmg then
+				winningTeam = "Vigilantes"
 				winnerVal.Value = string.format("¡VIGILANTES ganan por daño! (%d - %d)", vScore, cScore)
 			elseif coyDmg > vigDmg then
+				winningTeam = "Coyotes"
 				winnerVal.Value = string.format("¡COYOTES ganan por daño! (%d - %d)", cScore, vScore)
 			else
 				winnerVal.Value = string.format("¡Empate entre equipos! (%d - %d)", vScore, cScore)
 			end
 		end
+		for _, entry in ipairs(participants) do
+			if winningTeam and entry.Member.Team == winningTeam then
+				ProgressionService.AddCoins(entry.Player, 6, "Victoria por Equipos")
+			else
+				ProgressionService.AddCoins(entry.Player, 2, "Partida completada")
+			end
+		end
 	elseif modeCfg.Id == "LastCarStanding" then
+		local winningOwner: string? = nil
 		if #aliveList == 1 then
 			local lastCar = aliveList[1]
 			local owner = (lastCar:GetAttribute("OwnerName") :: string?) or lastCar.Name
+			winningOwner = owner
 			winnerVal.Value = string.format("¡Último en Pie: %s!", owner)
 		elseif #aliveList >= 2 then
 			-- Desempate a 00:00: mayor HP restante, luego mayor daño infligido
@@ -875,12 +900,20 @@ local function runMatch(room: Room)
 			end
 			if bestCar then
 				local owner = (bestCar:GetAttribute("OwnerName") :: string?) or bestCar.Name
+				winningOwner = owner
 				winnerVal.Value = string.format("¡Ganador: %s! (%d HP | %d daño)", owner, math.ceil(bestHp), bestDmg)
 			else
 				winnerVal.Value = "¡Empate!"
 			end
 		else
 			winnerVal.Value = "¡Empate! Todos los vehículos fueron destruidos."
+		end
+		for _, entry in ipairs(participants) do
+			if winningOwner and entry.Player.Name == winningOwner then
+				ProgressionService.AddCoins(entry.Player, 7, "Último en Pie")
+			else
+				ProgressionService.AddCoins(entry.Player, 2, "Partida completada")
+			end
 		end
 	else
 		-- Todos contra todos: más bajas -> menos muertes -> más daño
@@ -910,8 +943,18 @@ local function runMatch(room: Room)
 
 		if bestPlayer and (bestKills > 0 or bestDamage > 0) then
 			winnerVal.Value = string.format("¡Ganador: %s! (%d bajas | %d muertes | %d daño)", bestPlayer.Name, bestKills, bestDeaths, bestDamage)
+			for _, entry in ipairs(participants) do
+				if entry.Player == bestPlayer then
+					ProgressionService.AddCoins(entry.Player, 6, "Ganador de la ronda")
+				else
+					ProgressionService.AddCoins(entry.Player, 2, "Partida completada")
+				end
+			end
 		else
 			winnerVal.Value = "¡Fin de la ronda!"
+			for _, entry in ipairs(participants) do
+				ProgressionService.AddCoins(entry.Player, 2, "Partida completada")
+			end
 		end
 	end
 
@@ -920,26 +963,28 @@ local function runMatch(room: Room)
 		task.wait(1)
 	end
 
-	-- Regresar al Lobby
+	-- Regresar al Lobby 3D Caminable Ruta 66
 	table.clear(matchStartVehicle)
 	clearAllActiveVehicles()
-	for _, p in ipairs(Players:GetPlayers()) do
-		p:SetAttribute("Eliminated", false)
-		p:SetAttribute("Team", "")
-		local hum = p.Character and p.Character:FindFirstChildOfClass("Humanoid")
-		if hum then
-			local origPower = hum:GetAttribute("OrigJumpPower")
-			local origHeight = hum:GetAttribute("OrigJumpHeight")
-			hum.JumpPower = if typeof(origPower) == "number" then origPower else 50
-			hum.JumpHeight = if typeof(origHeight) == "number" then origHeight else 7.2
-		end
-	end
 
-	room.State = "Waiting"
+	local _, finishedIdx = findRoomById(room.Id)
+	if room.BayIndex and finishedIdx then
+		table.remove(rooms, finishedIdx)
+	else
+		room.State = "Waiting"
+		room.AutoStartLeft = 14
+	end
 	activeMatchRoom = nil
 	phaseVal.Value = "Lobby"
 	winnerVal.Value = ""
 	broadcastRooms()
+
+	for _, p in ipairs(Players:GetPlayers()) do
+		p:SetAttribute("Eliminated", false)
+		p:SetAttribute("Team", "")
+		ProgressionService.ClearMatchChallenge(p)
+		p:LoadCharacter()
+	end
 end
 
 -- ==========================================
@@ -964,6 +1009,7 @@ selectVehicleRemote.OnServerEvent:Connect(function(player: Player, vehicleId: st
 	end
 	local cleanId = sanitizeVehicle(vehicleId)
 	playerSelectedVehicle[player] = cleanId
+	player:SetAttribute("SelectedVehicle", cleanId)
 
 	local room, member = findPlayerRoom(player)
 	if room and member then
@@ -1070,10 +1116,14 @@ lobbyActionRemote.OnServerEvent:Connect(function(player: Player, action: any, pa
 		if data.BotDifficulty ~= nil then
 			room.BotDifficulty = sanitizeDifficulty(data.BotDifficulty)
 		end
+		if room.AutoStartLeft then
+			room.AutoStartLeft = math.max(room.AutoStartLeft, 9)
+		end
 		broadcastRooms()
 	elseif action == "SetVehicle" then
 		local vehicleId = sanitizeVehicle(data.VehicleId)
 		playerSelectedVehicle[player] = vehicleId
+		player:SetAttribute("SelectedVehicle", vehicleId)
 		local room, member = findPlayerRoom(player)
 		if room and member then
 			member.VehicleId = vehicleId
@@ -1133,43 +1183,71 @@ lobbyActionRemote.OnServerEvent:Connect(function(player: Player, action: any, pa
 	end
 end)
 
-Players.PlayerAdded:Connect(function(player: Player)
-	playerSelectedVehicle[player] = getDefaultAvailableVehicle()
+local function setupJoinedPlayer(player: Player)
+	local initVeh = getDefaultAvailableVehicle()
+	playerSelectedVehicle[player] = initVeh
+	player:SetAttribute("SelectedVehicle", initVeh)
 	player:SetAttribute("Eliminated", false)
 	player:SetAttribute("Team", "")
 
-	local leaderstats = Instance.new("Folder")
-	leaderstats.Name = "leaderstats"
-	leaderstats.Parent = player
+	local leaderstats = player:FindFirstChild("leaderstats")
+	if not leaderstats then
+		local ls = Instance.new("Folder")
+		ls.Name = "leaderstats"
+		ls.Parent = player
 
-	local kills = Instance.new("IntValue")
-	kills.Name = "Eliminaciones"
-	kills.Value = 0
-	kills.Parent = leaderstats
+		local kills = Instance.new("IntValue")
+		kills.Name = "Eliminaciones"
+		kills.Value = 0
+		kills.Parent = ls
 
-	local deaths = Instance.new("IntValue")
-	deaths.Name = "Muertes"
-	deaths.Value = 0
-	deaths.Parent = leaderstats
+		local deaths = Instance.new("IntValue")
+		deaths.Name = "Muertes"
+		deaths.Value = 0
+		deaths.Parent = ls
 
-	local damageDealt = Instance.new("IntValue")
-	damageDealt.Name = "Daño"
-	damageDealt.Value = 0
-	damageDealt.Parent = leaderstats
+		local damageDealt = Instance.new("IntValue")
+		damageDealt.Name = "Daño"
+		damageDealt.Value = 0
+		damageDealt.Parent = ls
+	end
 
-	player.CharacterAdded:Connect(function(character: Model)
+	local function onCharacterSpawned(character: Model)
 		if phaseVal.Value == "EnPartida" and gameModeVal.Value ~= "LastCarStanding" and not player:GetAttribute("Eliminated") then
 			if activeMatchRoom then
 				for _, m in ipairs(activeMatchRoom.Members) do
 					if m.UserId == player.UserId then
 						spawnPlayerCar(player, character)
-						break
+						return
 					end
 				end
 			end
 		end
-	end)
-end)
+		-- En fase Lobby (o jugador fuera de partida), asegurar aparición a pie en la Parada Ruta 66
+		task.defer(function()
+			local hrp = character:WaitForChild("HumanoidRootPart", 4) :: BasePart?
+			local hum = character:FindFirstChildOfClass("Humanoid")
+			if hum then
+				hum.JumpPower = 50
+				hum.JumpHeight = 7.2
+			end
+			if hrp and (hrp.Position - LobbyWorldBuilder.ORIGIN).Magnitude > 210 then
+				local jitter = Vector3.new(math.random(-8, 8), 0, math.random(-4, 4))
+				character:PivotTo(LobbyWorldBuilder.SPAWN_CFRAME + jitter)
+			end
+		end)
+	end
+
+	player.CharacterAdded:Connect(onCharacterSpawned)
+	if player.Character then
+		task.spawn(onCharacterSpawned, player.Character)
+	end
+end
+
+for _, existingPlayer in ipairs(Players:GetPlayers()) do
+	setupJoinedPlayer(existingPlayer)
+end
+Players.PlayerAdded:Connect(setupJoinedPlayer)
 
 Players.PlayerRemoving:Connect(function(player: Player)
 	if playerCars[player] then
@@ -1180,6 +1258,150 @@ Players.PlayerRemoving:Connect(function(player: Player)
 	playerSelectedVehicle[player] = nil
 	matchStartVehicle[player] = nil
 	lastFlipTime[player] = nil
+end)
+
+-- =========================================================================
+-- DETECCIÓN FÍSICA DE LAS 3 BAHÍAS DE PARTIDA EN LA PARADA RUTA 66 (Estilo 99 Noches)
+-- =========================================================================
+local MODE_NAMES_ES: { [string]: string } = {
+	FFA = "Todos contra todos",
+	TeamDeathmatch = "Equipos",
+	LastCarStanding = "Último en Pie",
+}
+
+local function enterPhysicalBay(player: Player, bayIndex: number)
+	if phaseVal.Value ~= "Lobby" then
+		return
+	end
+	local bayRoomId = "bay_" .. tostring(bayIndex)
+	local currentRoom = findPlayerRoom(player)
+	if currentRoom and currentRoom.Id == bayRoomId then
+		return
+	end
+	if currentRoom then
+		removePlayerFromRoom(player)
+	end
+
+	local vehicleId = sanitizeVehicle(playerSelectedVehicle[player])
+	local existingBay = findRoomById(bayRoomId)
+	if not existingBay then
+		local newBayRoom: Room = {
+			Id = bayRoomId,
+			BayIndex = bayIndex,
+			AutoStartLeft = 14,
+			HostUserId = player.UserId,
+			HostName = player.Name,
+			Mode = "FFA",
+			ArenaId = "GhostTown",
+			MaxPlayers = 6,
+			FillBots = true,
+			BotDifficulty = "Medium",
+			State = "Waiting",
+			Members = {
+				{
+					UserId = player.UserId,
+					Name = player.Name,
+					VehicleId = vehicleId,
+					Team = "Vigilantes",
+					Ready = true,
+				},
+			},
+		}
+		table.insert(rooms, newBayRoom)
+		broadcastRooms()
+	elseif existingBay.State == "Waiting" and #existingBay.Members < existingBay.MaxPlayers then
+		table.insert(existingBay.Members, {
+			UserId = player.UserId,
+			Name = player.Name,
+			VehicleId = vehicleId,
+			Team = autoPickTeam(existingBay),
+			Ready = true,
+		})
+		broadcastRooms()
+	end
+end
+
+local function refreshAllBaySigns()
+	for bayIdx = 1, 3 do
+		local bayRoom = findRoomById("bay_" .. tostring(bayIdx))
+		if not bayRoom or #bayRoom.Members == 0 then
+			LobbyWorldBuilder.UpdateBayVisual(bayIdx, 0, 6, nil, nil, nil, Color3.fromRGB(65, 215, 105))
+		else
+			local arenaCfg = Config.ARENAS[bayRoom.ArenaId]
+			local arenaTitle = if arenaCfg then arenaCfg.DisplayName else bayRoom.ArenaId
+			local modeTitle = MODE_NAMES_ES[bayRoom.Mode] or bayRoom.Mode
+			local botsTag = if bayRoom.FillBots then ("Bots: " .. bayRoom.BotDifficulty) else "Sin Bots"
+			local summary = string.format("%s  •  %s  •  %s", modeTitle, arenaTitle, botsTag)
+			local canCountdown = (#bayRoom.Members >= 2) or (#bayRoom.Members >= 1 and bayRoom.FillBots)
+			local secs = bayRoom.AutoStartLeft or 14
+			local status = if bayRoom.State == "InMatch"
+				then "PARTIDA EN CURSO"
+				elseif canCountdown then string.format("INICIANDO EN %ds...", secs)
+				else "ESPERANDO OTRO JUGADOR (MÍN. 2)"
+			local bColor = if canCountdown then Color3.fromRGB(58, 175, 255) else Color3.fromRGB(245, 165, 45)
+			LobbyWorldBuilder.UpdateBayVisual(bayIdx, #bayRoom.Members, bayRoom.MaxPlayers, bayRoom.HostName, summary, status, bColor)
+		end
+	end
+end
+
+task.spawn(function()
+	local tickAccum = 0
+	while true do
+		task.wait(0.25)
+		if phaseVal.Value == "Lobby" then
+			for _, p in ipairs(Players:GetPlayers()) do
+				local char = p.Character
+				local hrp = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
+				local hum = char and char:FindFirstChildOfClass("Humanoid")
+				if hrp and hum and hum.Health > 0 then
+					local bayIdx = LobbyWorldBuilder.GetBayIndexAtPosition(hrp.Position)
+					local curRoom = findPlayerRoom(p)
+					if bayIdx then
+						enterPhysicalBay(p, bayIdx)
+					elseif curRoom and curRoom.BayIndex ~= nil and curRoom.State == "Waiting" then
+						removePlayerFromRoom(p)
+					end
+				end
+			end
+
+			tickAccum += 0.25
+			if tickAccum >= 1.0 then
+				tickAccum = 0
+				local roomToLaunch: Room? = nil
+				for bayIdx = 1, 3 do
+					local bayRoom = findRoomById("bay_" .. tostring(bayIdx))
+					if bayRoom and bayRoom.State == "Waiting" then
+						local canCountdown = (#bayRoom.Members >= 2) or (#bayRoom.Members >= 1 and bayRoom.FillBots)
+						if canCountdown then
+							local nextSec = (bayRoom.AutoStartLeft or 14) - 1
+							bayRoom.AutoStartLeft = nextSec
+							if nextSec <= 0 and not roomToLaunch then
+								roomToLaunch = bayRoom
+							end
+						else
+							bayRoom.AutoStartLeft = 14
+						end
+					end
+				end
+				broadcastRooms()
+				refreshAllBaySigns()
+
+				if roomToLaunch and phaseVal.Value == "Lobby" then
+					if roomToLaunch.Mode == "TeamDeathmatch" and not roomToLaunch.FillBots then
+						local vig, coy = countTeamMembers(roomToLaunch)
+						if vig == 0 or coy == 0 then
+							for i, m in ipairs(roomToLaunch.Members) do
+								m.Team = if i % 2 == 1 then "Vigilantes" else "Coyotes"
+							end
+						end
+					end
+					task.spawn(runMatch, roomToLaunch)
+				end
+			else
+				refreshAllBaySigns()
+			end
+		end
+	end
 end)
 
 -- Bucle de conducción para bots procedurales (cuando hay bots activos en partida)

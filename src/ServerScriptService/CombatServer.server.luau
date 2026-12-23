@@ -12,6 +12,7 @@ local SpecialWeapons = require(ServerScriptService:WaitForChild("SpecialWeapons"
 local VehicleDamageFX = require(ServerScriptService:WaitForChild("VehicleDamageFX"))
 local ProjectileService = require(ServerScriptService:WaitForChild("ProjectileService"))
 local AudioBus = require(ServerScriptService:WaitForChild("AudioBus"))
+local ProgressionService = require(ServerScriptService:WaitForChild("ProgressionService"))
 local Remotes = ReplicatedStorage:WaitForChild("Remotes")
 
 local damageBindable = Instance.new("BindableEvent")
@@ -134,6 +135,14 @@ local function destroyVehicle(car: Model)
 			if kills then
 				kills.Value += 1
 			end
+			ProgressionService.RecordEvent(attackerPlayer, "Kills", 1)
+
+			-- Probabilidad baja (~22% base, x2 con clase Chatarrero) de hallar Monedas Radiactivas al destruir un rival
+			local dropChance = 0.22 * ProgressionService.GetCoinDropMultiplier(attackerPlayer)
+			if math.random() < dropChance then
+				local bonusCoins = math.random(2, 4)
+				ProgressionService.AddCoins(attackerPlayer, bonusCoins, "Botín de chatarra")
+			end
 		end
 	end
 
@@ -195,9 +204,20 @@ local function applyDamage(targetCar: Model, amount: number, attackerPlayer: Pla
 	if isFriendlyPlayer(attackerPlayer, targetCar) then
 		return
 	end
+	local scaledAmount = amount
+	if attackerPlayer and attackerPlayer.Character then
+		local hum = attackerPlayer.Character:FindFirstChildOfClass("Humanoid")
+		local seat = hum and hum.SeatPart
+		local atkCar = seat and seat.Parent
+		if atkCar and atkCar:IsA("Model") then
+			local dMult = (atkCar:GetAttribute("DamageMult") :: number?) or 1.0
+			scaledAmount = amount * dMult
+		end
+	end
+
 	local currentHealth = (targetCar:GetAttribute("Health") :: number?) or Config.VEHICLE.MAX_HEALTH
 	local maxHealth = (targetCar:GetAttribute("MaxHealth") :: number?) or Config.VEHICLE.MAX_HEALTH
-	local newHealth = math.max(0, currentHealth - amount)
+	local newHealth = math.max(0, currentHealth - scaledAmount)
 	local actualDamage = math.round(currentHealth - newHealth)
 
 	if attackerPlayer then
@@ -213,6 +233,7 @@ local function applyDamage(targetCar: Model, amount: number, attackerPlayer: Pla
 			if dmgStat then
 				dmgStat.Value += actualDamage
 			end
+			ProgressionService.RecordEvent(attackerPlayer, "Damage", actualDamage)
 		end
 	end
 
@@ -300,7 +321,8 @@ firePrimary.OnServerEvent:Connect(function(player: Player, lockedTarget: Model?)
 	local lastShot = (shooterCar:GetAttribute("MGLastShotTime") :: number?) or now
 	local currentHeat = (shooterCar:GetAttribute("MGHeat") :: number?) or 0
 	local cooledHeat = math.max(0, currentHeat - (now - lastShot) * Config.COMBAT.MG_COOL_RATE)
-	local newHeat = math.min(100, cooledHeat + Config.COMBAT.MG_HEAT_PER_SHOT)
+	local heatMult = (shooterCar:GetAttribute("MGHeatMult") :: number?) or 1.0
+	local newHeat = math.min(100, cooledHeat + Config.COMBAT.MG_HEAT_PER_SHOT * heatMult)
 	shooterCar:SetAttribute("MGHeat", newHeat)
 	shooterCar:SetAttribute("MGLastShotTime", now)
 
@@ -531,7 +553,8 @@ local function dropMineAt(shooterCar: Model, attackerPlayer: Player, sideOffset:
 	local lastShot = (shooterCar:GetAttribute("MGLastShotTime") :: number?) or now
 	local currentHeat = (shooterCar:GetAttribute("MGHeat") :: number?) or 0
 	local cooledHeat = math.max(0, currentHeat - (now - lastShot) * Config.COMBAT.MG_COOL_RATE)
-	local newHeat = math.min(100, cooledHeat + Config.COMBAT.MG_HEAT_PER_SHOT)
+	local heatMult = (shooterCar:GetAttribute("MGHeatMult") :: number?) or 1.0
+	local newHeat = math.min(100, cooledHeat + Config.COMBAT.MG_HEAT_PER_SHOT * heatMult)
 	shooterCar:SetAttribute("MGHeat", newHeat)
 	shooterCar:SetAttribute("MGLastShotTime", now)
 
@@ -833,6 +856,7 @@ fireExclusiveSpecial.OnServerEvent:Connect(function(player: Player, lockedTarget
 
 	local vehicleId = (shooterCar:GetAttribute("VehicleType") :: string?) or "Rattler"
 	shooterCar:SetAttribute("ExclusiveSpecialAmmo", ammo - 1)
+	ProgressionService.MarkSpecialUsed(player)
 
 	SpecialWeapons.Fire(vehicleId, {
 		ShooterCar = shooterCar,

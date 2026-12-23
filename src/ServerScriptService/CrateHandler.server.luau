@@ -1,4 +1,5 @@
 local CollectionService = game:GetService("CollectionService")
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local ServerScriptService = game:GetService("ServerScriptService")
@@ -6,7 +7,9 @@ local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
+local ProgressionConfig = require(Shared:WaitForChild("ProgressionConfig"))
 local AudioBus = require(ServerScriptService:WaitForChild("AudioBus"))
+local ProgressionService = require(ServerScriptService:WaitForChild("ProgressionService"))
 
 local pickupFolder = Instance.new("Folder")
 pickupFolder.Name = "Pickups"
@@ -269,6 +272,13 @@ local function createPickup(pickupType: PickupType, position: Vector3)
 		end
 
 		if consumed then
+			if not car:GetAttribute("IsBot") then
+				local ownerName = car:GetAttribute("OwnerName") :: string?
+				local ownerPlayer = if ownerName then Players:FindFirstChild(ownerName) else nil
+				if ownerPlayer then
+					ProgressionService.RecordEvent(ownerPlayer, "Pickups", 1)
+				end
+			end
 			local sfxKey = if pickupType == "Repair"
 				then "PickupRepair"
 				elseif pickupType == "SpecialCrate" then "PickupSpecial"
@@ -424,7 +434,141 @@ Workspace.ChildAdded:Connect(function(child: Instance)
 end)
 task.spawn(snapPickupsToGround)
 
--- Animación de giro y flotación de los modelos 3D de armas
+-- Animación de giro y flotación de los modelos 3D de armas + Monedas Radiactivas raras
+local rareRadCoins: { { Pad: Part, Model: Model, BaseY: number, ExpiresAt: number } } = {}
+
+local RARE_COIN_SPOTS = {
+	Vector2.new(-380, -340),
+	Vector2.new(380, -340),
+	Vector2.new(-380, 340),
+	Vector2.new(380, 340),
+	Vector2.new(-620, 40),
+	Vector2.new(620, -40),
+	Vector2.new(45, -560),
+	Vector2.new(-45, 560),
+	Vector2.new(-185, 290),
+	Vector2.new(185, -290),
+}
+
+local function trySpawnRareRadCoin()
+	local matchState = ReplicatedStorage:FindFirstChild("MatchState")
+	local phaseVal = matchState and matchState:FindFirstChild("Phase") :: StringValue?
+	if not phaseVal or phaseVal.Value ~= "EnPartida" then
+		return
+	end
+	if #rareRadCoins >= 2 then
+		return
+	end
+	-- Probabilidad baja (28% cada 20s) estilo diamantes raros de 99 Noches
+	if math.random() > 0.28 then
+		return
+	end
+
+	local arena = Workspace:FindFirstChild("TestArena")
+	if not arena then
+		return
+	end
+	local currentArenaVal = matchState and matchState:FindFirstChild("CurrentArena") :: StringValue?
+	local arenaId = if currentArenaVal then currentArenaVal.Value else ""
+
+	local rayParams = RaycastParams.new()
+	rayParams.FilterType = Enum.RaycastFilterType.Include
+	rayParams.FilterDescendantsInstances = { arena }
+	rayParams.IgnoreWater = true
+	rayParams.RespectCanCollide = true
+
+	local candidate = RARE_COIN_SPOTS[math.random(1, #RARE_COIN_SPOTS)]
+	local cx, groundY, cz = findSafePickupSpot(candidate.X, candidate.Y, arena, arenaId, rayParams)
+	local spawnPos = Vector3.new(cx, groundY + 4.4, cz)
+
+	local pad = Instance.new("Part")
+	pad.Name = "RareRadCoinPad"
+	pad.Size = Vector3.new(7, 7, 7)
+	pad.Position = spawnPos
+	pad.Anchored = true
+	pad.CanCollide = false
+	pad.Transparency = 1
+	pad.Parent = pickupFolder
+
+	local ring = Instance.new("Part")
+	ring.Name = "RadBaseRing"
+	ring.Shape = Enum.PartType.Cylinder
+	ring.Size = Vector3.new(0.25, 6.2, 6.2)
+	ring.CFrame = CFrame.new(cx, groundY + 0.2, cz) * CFrame.Angles(0, 0, math.rad(90))
+	ring.Anchored = true
+	ring.CanCollide = false
+	ring.CanQuery = false
+	ring.CanTouch = false
+	ring.Material = Enum.Material.Neon
+	ring.Color = Color3.fromRGB(185, 250, 45)
+	ring.Transparency = 0.35
+	ring.Parent = pad
+
+	local coinModel = ProgressionConfig.Build3DRadCoinModel(spawnPos, 1.05)
+	coinModel.Parent = pad
+
+	local bb = Instance.new("BillboardGui")
+	bb.Size = UDim2.new(0, 145, 0, 26)
+	bb.StudsOffset = Vector3.new(0, 4.6, 0)
+	bb.MaxDistance = 260
+	bb.AlwaysOnTop = false
+	bb.Adornee = pad
+	bb.Parent = pad
+
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.fromScale(1, 1)
+	lbl.BackgroundColor3 = Color3.fromRGB(18, 24, 16)
+	lbl.BackgroundTransparency = 0.2
+	lbl.Font = Enum.Font.GothamBlack
+	lbl.TextColor3 = Color3.fromRGB(195, 255, 52)
+	lbl.TextScaled = true
+	lbl.Text = "MONEDA RAD"
+	lbl.Parent = bb
+	local lc = Instance.new("UICorner")
+	lc.CornerRadius = UDim.new(0, 5)
+	lc.Parent = lbl
+
+	local entry = {
+		Pad = pad,
+		Model = coinModel,
+		BaseY = spawnPos.Y,
+		ExpiresAt = os.clock() + 38,
+	}
+	table.insert(rareRadCoins, entry)
+
+	local collected = false
+	pad.Touched:Connect(function(hit: BasePart)
+		if collected then
+			return
+		end
+		local car = findVehicleModel(hit)
+		if not car or car:GetAttribute("Destroyed") or car:GetAttribute("IsBot") then
+			return
+		end
+		local ownerName = car:GetAttribute("OwnerName") :: string?
+		local ownerPlayer = if ownerName then Players:FindFirstChild(ownerName) else nil
+		if not ownerPlayer then
+			return
+		end
+		collected = true
+		local reward = math.random(3, 5)
+		AudioBus.Emit("PickupRadCoin", pad.Position)
+		ProgressionService.AddCoins(ownerPlayer, reward, "Hallazgo en la Arena")
+		local idx = table.find(rareRadCoins, entry)
+		if idx then
+			table.remove(rareRadCoins, idx)
+		end
+		pad:Destroy()
+	end)
+end
+
+task.spawn(function()
+	while true do
+		task.wait(20)
+		trySpawnRareRadCoin()
+	end
+end)
+
 RunService.Heartbeat:Connect(function()
 	local t = os.clock()
 	for i, pad in ipairs(activePads) do
@@ -435,6 +579,19 @@ RunService.Heartbeat:Connect(function()
 			if visual and visual:IsA("Model") then
 				visual:PivotTo(CFrame.new(pad.Position.X, baseY + bob, pad.Position.Z) * CFrame.Angles(0, t * 2.1, math.rad(14)))
 			end
+		end
+	end
+
+	for idx = #rareRadCoins, 1, -1 do
+		local rc = rareRadCoins[idx]
+		if not rc.Pad.Parent or t >= rc.ExpiresAt then
+			if rc.Pad.Parent then
+				rc.Pad:Destroy()
+			end
+			table.remove(rareRadCoins, idx)
+		elseif rc.Model.Parent then
+			local bob = math.sin(t * 3.0 + idx) * 0.6
+			rc.Model:PivotTo(CFrame.new(rc.Pad.Position.X, rc.BaseY + bob, rc.Pad.Position.Z) * CFrame.Angles(0, t * 2.8, 0))
 		end
 	end
 end)

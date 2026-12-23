@@ -1,12 +1,23 @@
 --!strict
 -- StarterPlayer/StarterPlayerScripts/LobbyClient.client.luau
--- Lobby UI estilo Roblox (2 pestañas: Crear Partida / Salas Activas, podio 3D centrado con GetBoundingBox,
--- configuraciones claras numeradas, Sala de Espera con chips editables para el Host y Modo Espectador).
+-- Controlador cliente del Lobby 3D caminable "Parada Ruta 66" (estilo 99 Noches):
+--   * Sin ventana bloqueante al aparecer: el jugador camina libremente por la plaza.
+--   * Auto 3D del jugador exhibido girando en vivo sobre la plataforma física del Taller.
+--   * Ventanas independientes por estación (ProximityPrompts + accesos rápidos):
+--       1. Podio de Vehículos 3D
+--       2. Puesto de Clases de Piloto (separado)
+--       3. Taller Mecánico de Mejoras de Vehículo (separado)
+--       4. Ruleta Radiactiva de Desafíos con animación y sonido
+--       5. Surtidor Radiactivo (Packs de Monedas Rad con Robux)
+--   * Barra inferior compacta cuando el jugador entra caminando a BAHÍA 1, 2 o 3.
 
+local Debris = game:GetService("Debris")
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
+local ProximityPromptService = game:GetService("ProximityPromptService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local SoundService = game:GetService("SoundService")
 local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
@@ -18,58 +29,64 @@ local Config = require(Shared:WaitForChild("Config"))
 local I18n = require(Shared:WaitForChild("I18n"))
 local CampaignData = require(Shared:WaitForChild("CampaignData"))
 local VehicleFactory = require(Shared:WaitForChild("VehicleFactory"))
+local ProgressionConfig = require(Shared:WaitForChild("ProgressionConfig"))
 
 local Remotes = ReplicatedStorage:WaitForChild("Remotes")
 local lobbyActionRemote = Remotes:WaitForChild("LobbyAction") :: RemoteEvent
 local matchNotificationRemote = Remotes:WaitForChild("MatchNotification") :: RemoteEvent
+local progressionRemote = Remotes:WaitForChild("ProgressionRemote") :: RemoteEvent
 
 local matchState = ReplicatedStorage:WaitForChild("MatchState")
 local phaseVal = matchState:WaitForChild("Phase") :: StringValue
 local timeLeftVal = matchState:WaitForChild("TimeLeft") :: IntValue
 local activeRoomJsonVal = matchState:WaitForChild("ActiveRoomJson") :: StringValue
 
--- Esperar brevemente la carpeta VehicleMeshes para filtrar solo vehículos con modelo 3D importado
 local vehicleMeshesFolder = ReplicatedStorage:WaitForChild("VehicleMeshes", 3)
-
--- Listas ordenadas de vehículos (solo con modelo 3D disponible) y arenas
 local VEHICLE_IDS: { string } = VehicleFactory.GetAvailableVehicleIds()
 
 local ARENA_IDS: { string } = {}
-for id in pairs(Config.ARENAS) do
-	table.insert(ARENA_IDS, id)
+for _, aId in ipairs(Config.ARENA_ORDER) do
+	if Config.ARENAS[aId] then
+		table.insert(ARENA_IDS, aId)
+	end
 end
-table.sort(ARENA_IDS)
 
 local MODE_ORDER = { "FFA", "TeamDeathmatch", "LastCarStanding" }
 local DIFF_ORDER = { "Easy", "Medium", "Hard" }
 
--- Paleta visual limpia (contraste alto, estilo retro-moderno)
 local PALETTE = {
-	BgDark = Color3.fromRGB(13, 16, 23),
-	Panel = Color3.fromRGB(20, 25, 35),
-	Card = Color3.fromRGB(26, 32, 45),
-	Inset = Color3.fromRGB(14, 18, 26),
-	Control = Color3.fromRGB(36, 44, 62),
-	Border = Color3.fromRGB(76, 90, 122),
-	Accent = Color3.fromRGB(240, 118, 30),
-	Gold = Color3.fromRGB(255, 208, 72),
-	Blue = Color3.fromRGB(58, 152, 248),
-	Green = Color3.fromRGB(46, 170, 82),
-	Red = Color3.fromRGB(165, 52, 52),
-	Amber = Color3.fromRGB(212, 148, 34),
-	TextMain = Color3.fromRGB(245, 248, 255),
-	TextSub = Color3.fromRGB(172, 185, 210),
-	TextDim = Color3.fromRGB(122, 134, 158),
+	BgDark = Color3.fromRGB(14, 18, 26),
+	Panel = Color3.fromRGB(22, 27, 38),
+	Card = Color3.fromRGB(29, 36, 50),
+	Inset = Color3.fromRGB(12, 15, 22),
+	Control = Color3.fromRGB(38, 46, 64),
+	Border = Color3.fromRGB(82, 96, 128),
+	Accent = Color3.fromRGB(240, 122, 32),
+	Gold = Color3.fromRGB(255, 210, 72),
+	RadGreen = Color3.fromRGB(190, 248, 48),
+	Blue = Color3.fromRGB(46, 138, 238),
+	Green = Color3.fromRGB(46, 174, 86),
+	Red = Color3.fromRGB(172, 54, 54),
+	Amber = Color3.fromRGB(214, 148, 36),
+	TextMain = Color3.fromRGB(246, 248, 255),
+	TextSub = Color3.fromRGB(176, 188, 214),
+	TextDim = Color3.fromRGB(126, 138, 162),
 }
 
--- Estado local del Lobby y Creación de Sala
-local selectedVehicleIdx = math.max(1, table.find(VEHICLE_IDS, "Rattler") or 1)
-local draftMode = "FFA"
-local draftArenaIdx = math.max(1, table.find(ARENA_IDS, "GhostTown") or 1)
-local draftMaxPlayers = 6
-local draftFillBots = true
-local draftDifficulty = "Medium"
-local activeTab: "Create" | "Rooms" = "Create"
+type VehicleUpgradeLevels = {
+	Armor: number,
+	Engine: number,
+	Turbo: number,
+	Cooling: number,
+}
+
+type ClientProfile = {
+	RadCoins: number,
+	UnlockedClasses: { [string]: boolean },
+	EquippedClass: string,
+	VehicleUpgrades: { [string]: VehicleUpgradeLevels },
+	PendingChallengeId: string?,
+}
 
 type RoomMember = {
 	UserId: number,
@@ -81,6 +98,8 @@ type RoomMember = {
 
 type RoomData = {
 	Id: string,
+	BayIndex: number?,
+	AutoStartLeft: number?,
 	HostUserId: number,
 	HostName: string,
 	Mode: string,
@@ -92,17 +111,27 @@ type RoomData = {
 	Members: { RoomMember },
 }
 
-local currentRooms: { RoomData } = {}
+local profile: ClientProfile = {
+	RadCoins = (player:GetAttribute("RadCoins") :: number?) or 25,
+	UnlockedClasses = { Drifter = true },
+	EquippedClass = "Drifter",
+	VehicleUpgrades = {},
+	PendingChallengeId = nil,
+}
 
-local function getMyRoom(): (RoomData?, RoomMember?)
-	for _, r in ipairs(currentRooms) do
-		for _, m in ipairs(r.Members) do
-			if m.UserId == player.UserId then
-				return r, m
-			end
-		end
-	end
-	return nil, nil
+local selectedVehicleIdx = 1
+local currentRooms: { RoomData } = {}
+local activeModal: "None" | "Vehicles" | "Classes" | "Upgrades" | "Roulette" | "Robux" = "None"
+local isSpinningRoulette = false
+
+local function playUiTick(pitch: number, volume: number?)
+	local s = Instance.new("Sound")
+	s.SoundId = "rbxasset://sounds/volume_slider.ogg"
+	s.PlaybackSpeed = pitch
+	s.Volume = volume or 0.28
+	s.Parent = SoundService
+	s:Play()
+	Debris:AddItem(s, 0.45)
 end
 
 local function makeCorner(parent: Instance, radius: number)
@@ -115,8 +144,8 @@ local function makeStroke(parent: Instance, color: Color3, thickness: number?, t
 	local s = Instance.new("UIStroke")
 	s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	s.Color = color
-	s.Thickness = thickness or 1.4
-	s.Transparency = transparency or 0.4
+	s.Thickness = thickness or 1.5
+	s.Transparency = transparency or 0.35
 	s.Parent = parent
 	return s
 end
@@ -130,18 +159,37 @@ local function addPadding(parent: Instance, padX: number, padY: number)
 	p.Parent = parent
 end
 
-local function styleTextBounds(labelOrBtn: GuiObject, minSize: number, maxSize: number)
-	local constraint = Instance.new("UITextSizeConstraint")
-	constraint.MinTextSize = minSize
-	constraint.MaxTextSize = maxSize
-	constraint.Parent = labelOrBtn
+local function styleTextBounds(obj: GuiObject, minSize: number, maxSize: number)
+	local c = Instance.new("UITextSizeConstraint")
+	c.MinTextSize = minSize
+	c.MaxTextSize = maxSize
+	c.Parent = obj
 end
 
 local function styleButton(btn: TextButton, maxTextSize: number?)
 	btn.AutoButtonColor = true
 	btn.TextScaled = true
-	addPadding(btn, 8, 3)
+	addPadding(btn, 8, 4)
 	styleTextBounds(btn, 10, maxTextSize or 14)
+end
+
+local function getMyRoom(): (RoomData?, RoomMember?)
+	for _, r in ipairs(currentRooms) do
+		for _, m in ipairs(r.Members) do
+			if m.UserId == player.UserId then
+				return r, m
+			end
+		end
+	end
+	return nil, nil
+end
+
+local function getSelectedVehicleId(): string
+	return VEHICLE_IDS[selectedVehicleIdx] or VEHICLE_IDS[1] or "Rattler"
+end
+
+local function getLevelsForVehicle(vId: string): VehicleUpgradeLevels
+	return profile.VehicleUpgrades[vId] or { Armor = 0, Engine = 0, Turbo = 0, Cooling = 0 }
 end
 
 local function getModeLabel(modeId: string): string
@@ -152,253 +200,493 @@ local function getDiffLabel(diffId: string): string
 	return I18n.T("DIFF_" .. diffId)
 end
 
-local function getArenaDisplayName(arenaId: string): string
-	local a = Config.ARENAS[arenaId]
-	return if a then a.DisplayName else arenaId
-end
+-- =========================================================================
+-- EXHIBIDOR 3D FÍSICO EN LA PLATAFORMA GIRATORIA DEL TALLER (RUTA 66)
+-- =========================================================================
+local worldTurntableCar: Model? = nil
+local worldTurntableVehicleId = ""
+local worldTurntableAngle = 0
+local worldTurntableOffsetY = 2.6
 
-local function countRoomTeams(room: RoomData): (number, number)
-	local vig = 0
-	local coy = 0
-	for _, m in ipairs(room.Members) do
-		if m.Team == "Coyotes" then
-			coy += 1
-		else
-			vig += 1
+local function refreshWorldTurntableCar()
+	local lobbyFolder = Workspace:FindFirstChild("Route66Lobby")
+	local turntable = lobbyFolder and lobbyFolder:FindFirstChild("VehicleTurntable") :: BasePart?
+	if not turntable or phaseVal.Value ~= "Lobby" then
+		if worldTurntableCar then
+			worldTurntableCar:Destroy()
+			worldTurntableCar = nil
+			worldTurntableVehicleId = ""
 		end
+		return
 	end
-	return vig, coy
+
+	local vId = getSelectedVehicleId()
+	if worldTurntableCar and worldTurntableCar.Parent and worldTurntableVehicleId == vId then
+		return
+	end
+
+	if worldTurntableCar then
+		worldTurntableCar:Destroy()
+		worldTurntableCar = nil
+	end
+
+	local ok, car = pcall(function()
+		return VehicleFactory.CreateCar({
+			Name = "TurntableDisplay_" .. vId,
+			CFrame = CFrame.new(turntable.Position + Vector3.new(0, 3.2, 0)),
+			IsBot = false,
+			VehicleType = vId,
+		})
+	end)
+	if ok and car then
+		for _, desc in ipairs(car:GetDescendants()) do
+			if desc:IsA("BasePart") then
+				desc.Anchored = true
+				desc.CanCollide = false
+				desc.CanQuery = false
+				desc.CanTouch = false
+			elseif desc:IsA("ProximityPrompt") or desc:IsA("VehicleSeat") then
+				if desc:IsA("ProximityPrompt") then
+					desc:Destroy()
+				else
+					(desc :: VehicleSeat).Disabled = true
+				end
+			end
+		end
+		local _, boxSize = car:GetBoundingBox()
+		worldTurntableOffsetY = math.clamp(boxSize.Y * 0.46, 2.0, 4.6)
+		car.Parent = lobbyFolder
+		worldTurntableCar = car
+		worldTurntableVehicleId = vId
+	end
 end
 
--- ==========================================
--- SCREENGUI DEL LOBBY (V8_LobbyUI)
--- ==========================================
+-- =========================================================================
+-- SCREENGUI PRINCIPAL DEL LOBBY CAMINABLE (NO BLOQUEA LA CÁMARA)
+-- =========================================================================
 local lobbyGui = Instance.new("ScreenGui")
 lobbyGui.Name = "V8_LobbyUI"
 lobbyGui.ResetOnSpawn = false
 lobbyGui.DisplayOrder = 10
-lobbyGui.IgnoreGuiInset = true
+lobbyGui.IgnoreGuiInset = false
 lobbyGui.Enabled = (phaseVal.Value == "Lobby" or phaseVal.Value == "Countdown")
 lobbyGui.Parent = playerGui
 
-local backdrop = Instance.new("Frame")
-backdrop.Size = UDim2.fromScale(1, 1)
-backdrop.BackgroundColor3 = Color3.fromRGB(8, 10, 16)
-backdrop.BackgroundTransparency = 0.22
-backdrop.Parent = lobbyGui
+local isTouch = UserInputService.TouchEnabled
 
-local modalBtn = Instance.new("TextButton")
-modalBtn.Size = UDim2.new(0, 0, 0, 0)
-modalBtn.BackgroundTransparency = 1
-modalBtn.Text = ""
-modalBtn.Modal = true
-modalBtn.Parent = backdrop
+-- 1. HUD SUPERIOR COMPACTO DE RUTA 66 (Monedas Radiactivas + Accesos rápidos)
+local hudBar = Instance.new("Frame")
+hudBar.Name = "Route66TopHUD"
+hudBar.Size = if isTouch then UDim2.new(1, -16, 0, 76) else UDim2.new(0, 650, 0, 50)
+hudBar.Position = if isTouch then UDim2.new(0, 8, 0, 6) else UDim2.new(0, 14, 0, 10)
+hudBar.BackgroundColor3 = PALETTE.BgDark
+hudBar.BackgroundTransparency = 0.12
+hudBar.Parent = lobbyGui
+makeCorner(hudBar, 10)
+makeStroke(hudBar, PALETTE.Border, 1.4, 0.35)
 
-local mainCard = Instance.new("Frame")
-mainCard.Name = "MainLobbyCard"
-mainCard.AnchorPoint = Vector2.new(0.5, 0.5)
-mainCard.Position = UDim2.fromScale(0.5, 0.52)
-mainCard.Size = UDim2.fromScale(0.94, 0.88)
-mainCard.BackgroundColor3 = PALETTE.BgDark
-mainCard.BackgroundTransparency = 0.03
-mainCard.Parent = backdrop
-makeCorner(mainCard, 14)
-makeStroke(mainCard, PALETTE.Accent, 2, 0.2)
+-- Contador de Monedas Radiactivas con icono vectorial + botón [+]
+local coinPill = Instance.new("Frame")
+coinPill.Size = if isTouch then UDim2.new(0, 152, 0, 34) else UDim2.new(0, 166, 0, 36)
+coinPill.Position = UDim2.new(0, 8, 0, 7)
+coinPill.BackgroundColor3 = PALETTE.Inset
+coinPill.Parent = hudBar
+makeCorner(coinPill, 8)
+makeStroke(coinPill, PALETTE.RadGreen, 1.4, 0.25)
 
-local sizeConstraint = Instance.new("UISizeConstraint")
-sizeConstraint.MaxSize = Vector2.new(1020, 600)
-sizeConstraint.Parent = mainCard
+ProgressionConfig.CreateRadCoinIcon(coinPill, UDim2.new(0, 24, 0, 24), UDim2.new(0, 7, 0.5, 0), Vector2.new(0, 0.5))
 
--- Encabezado limpio con título, subtítulo e idioma
-local header = Instance.new("Frame")
-header.Size = UDim2.new(1, -28, 0, 48)
-header.Position = UDim2.new(0, 14, 0, 10)
-header.BackgroundTransparency = 1
-header.Parent = mainCard
+local coinValueLbl = Instance.new("TextLabel")
+coinValueLbl.Size = UDim2.new(1, -74, 1, 0)
+coinValueLbl.Position = UDim2.new(0, 36, 0, 0)
+coinValueLbl.BackgroundTransparency = 1
+coinValueLbl.Font = Enum.Font.GothamBlack
+coinValueLbl.TextColor3 = PALETTE.RadGreen
+coinValueLbl.TextXAlignment = Enum.TextXAlignment.Left
+coinValueLbl.TextScaled = true
+coinValueLbl.Text = "25"
+coinValueLbl.Parent = coinPill
+styleTextBounds(coinValueLbl, 13, 18)
 
-local titleLbl = Instance.new("TextLabel")
-titleLbl.Size = UDim2.new(1, -80, 0, 28)
-titleLbl.BackgroundTransparency = 1
-titleLbl.Font = Enum.Font.GothamBlack
-titleLbl.TextColor3 = PALETTE.Gold
-titleLbl.TextXAlignment = Enum.TextXAlignment.Left
-titleLbl.TextSize = 24
-titleLbl.Text = I18n.T("LOBBY_TITLE")
-titleLbl.Parent = header
+local addCoinsBtn = Instance.new("TextButton")
+addCoinsBtn.Size = UDim2.new(0, 30, 0, 26)
+addCoinsBtn.Position = UDim2.new(1, -34, 0.5, -13)
+addCoinsBtn.BackgroundColor3 = PALETTE.Green
+addCoinsBtn.Font = Enum.Font.GothamBlack
+addCoinsBtn.TextColor3 = PALETTE.TextMain
+addCoinsBtn.Text = "+"
+addCoinsBtn.Parent = coinPill
+makeCorner(addCoinsBtn, 6)
+styleButton(addCoinsBtn, 16)
 
-local subtitleLbl = Instance.new("TextLabel")
-subtitleLbl.Size = UDim2.new(1, -80, 0, 16)
-subtitleLbl.Position = UDim2.new(0, 0, 0, 29)
-subtitleLbl.BackgroundTransparency = 1
-subtitleLbl.Font = Enum.Font.GothamBold
-subtitleLbl.TextColor3 = PALETTE.TextSub
-subtitleLbl.TextXAlignment = Enum.TextXAlignment.Left
-subtitleLbl.TextSize = 11
-subtitleLbl.Text = I18n.T("LOBBY_SUBTITLE")
-subtitleLbl.Parent = header
+-- Botones rápidos de estación (para abrir también con clic/touch además de caminar en 3D)
+local function makeQuickChip(xPos: number, yPos: number, width: number, color: Color3, text: string): TextButton
+	local b = Instance.new("TextButton")
+	b.Size = UDim2.new(0, width, 0, if isTouch then 30 else 36)
+	b.Position = UDim2.new(0, xPos, 0, yPos)
+	b.BackgroundColor3 = PALETTE.Control
+	b.Font = Enum.Font.GothamBold
+	b.TextColor3 = PALETTE.TextMain
+	b.Text = text
+	b.Parent = hudBar
+	makeCorner(b, 7)
+	makeStroke(b, color, 1.3, 0.35)
+	styleButton(b, 12)
+	return b
+end
 
-local langBtn = Instance.new("TextButton")
-langBtn.Size = UDim2.new(0, 64, 0, 34)
-langBtn.Position = UDim2.new(1, -64, 0, 6)
-langBtn.BackgroundColor3 = PALETTE.Control
-langBtn.Font = Enum.Font.GothamBlack
-langBtn.TextColor3 = PALETTE.Gold
-langBtn.Text = string.upper(I18n.Lang)
-langBtn.Parent = header
-makeCorner(langBtn, 8)
-makeStroke(langBtn, PALETTE.Border, 1.2, 0.35)
-styleButton(langBtn, 13)
+local quickVehBtn = makeQuickChip(if isTouch then 166 else 182, 7, if isTouch then 118 else 118, PALETTE.Gold, "Auto: ---")
+local quickClassBtn = makeQuickChip(if isTouch then 290 else 306, 7, if isTouch then 118 else 116, PALETTE.Blue, "Clase")
+local quickUpgBtn = makeQuickChip(if isTouch then 8 else 428, if isTouch then 43 else 7, if isTouch then 135 else 102, PALETTE.Green, "Taller")
+local quickRoulBtn = makeQuickChip(if isTouch then 150 else 536, if isTouch then 43 else 7, if isTouch then 160 else 106, PALETTE.RadGreen, "Ruleta")
 
--- ==========================================
--- PANEL IZQUIERDO (38%): PODIO 3D DEL VEHÍCULO
--- ==========================================
-local leftPanel = Instance.new("Frame")
-leftPanel.Name = "VehiclePanel"
-leftPanel.Size = UDim2.new(0.38, -16, 1, -76)
-leftPanel.Position = UDim2.new(0, 14, 0, 64)
-leftPanel.BackgroundColor3 = PALETTE.Panel
-leftPanel.Parent = mainCard
-makeCorner(leftPanel, 12)
-makeStroke(leftPanel, PALETTE.Border, 1.2, 0.5)
+-- Píldora debajo del HUD que recuerda el desafío activo para la próxima partida
+local pendingChallengeBanner = Instance.new("TextLabel")
+pendingChallengeBanner.Size = if isTouch then UDim2.new(1, -16, 0, 26) else UDim2.new(0, 440, 0, 26)
+pendingChallengeBanner.Position = if isTouch then UDim2.new(0, 8, 0, 86) else UDim2.new(0, 14, 0, 64)
+pendingChallengeBanner.BackgroundColor3 = Color3.fromRGB(22, 30, 18)
+pendingChallengeBanner.BackgroundTransparency = 0.12
+pendingChallengeBanner.Font = Enum.Font.GothamBold
+pendingChallengeBanner.TextColor3 = PALETTE.RadGreen
+pendingChallengeBanner.TextXAlignment = Enum.TextXAlignment.Left
+pendingChallengeBanner.TextScaled = true
+pendingChallengeBanner.Text = "Camina hacia una BAHÍA (1-3) para jugar o gira la Ruleta de Desafíos"
+pendingChallengeBanner.Parent = lobbyGui
+makeCorner(pendingChallengeBanner, 6)
+makeStroke(pendingChallengeBanner, PALETTE.RadGreen, 1.2, 0.45)
+addPadding(pendingChallengeBanner, 10, 3)
+styleTextBounds(pendingChallengeBanner, 10, 13)
 
-local viewport = Instance.new("ViewportFrame")
-viewport.Size = UDim2.new(1, -20, 0.46, 0)
-viewport.Position = UDim2.new(0, 10, 0, 10)
-viewport.BackgroundColor3 = PALETTE.Inset
-viewport.Ambient = Color3.fromRGB(195, 205, 225)
-viewport.LightColor = Color3.fromRGB(255, 250, 235)
-viewport.LightDirection = Vector3.new(-1, -1.2, -1)
-viewport.Parent = leftPanel
-makeCorner(viewport, 10)
-makeStroke(viewport, PALETTE.Border, 1, 0.65)
+-- =========================================================================
+-- 2. BARRA INFERIOR DE BAHÍA FÍSICA (Solo visible al estar parado dentro de Bahía 1-3)
+-- =========================================================================
+local bayDock = Instance.new("Frame")
+bayDock.Name = "PhysicalBayDock"
+bayDock.AnchorPoint = Vector2.new(0.5, 1)
+bayDock.Position = UDim2.new(0.5, 0, 1, -12)
+bayDock.Size = if isTouch then UDim2.new(0.96, 0, 0, 146) else UDim2.new(0, 690, 0, 138)
+bayDock.BackgroundColor3 = PALETTE.BgDark
+bayDock.BackgroundTransparency = 0.06
+bayDock.Visible = false
+bayDock.Parent = lobbyGui
+makeCorner(bayDock, 12)
+makeStroke(bayDock, PALETTE.Accent, 2, 0.15)
 
-local worldModel = Instance.new("WorldModel")
-worldModel.Parent = viewport
+local bayHeaderLbl = Instance.new("TextLabel")
+bayHeaderLbl.Size = UDim2.new(1, -24, 0, 24)
+bayHeaderLbl.Position = UDim2.new(0, 12, 0, 6)
+bayHeaderLbl.BackgroundTransparency = 1
+bayHeaderLbl.Font = Enum.Font.GothamBlack
+bayHeaderLbl.TextColor3 = PALETTE.Gold
+bayHeaderLbl.TextXAlignment = Enum.TextXAlignment.Left
+bayHeaderLbl.TextScaled = true
+bayHeaderLbl.Text = "BAHÍA 1"
+bayHeaderLbl.Parent = bayDock
+styleTextBounds(bayHeaderLbl, 12, 16)
 
+local function makeBayChip(pos: UDim2, size: UDim2, color: Color3): TextButton
+	local b = Instance.new("TextButton")
+	b.Position = pos
+	b.Size = size
+	b.BackgroundColor3 = color
+	b.Font = Enum.Font.GothamBold
+	b.TextColor3 = PALETTE.TextMain
+	b.Parent = bayDock
+	makeCorner(b, 6)
+	makeStroke(b, PALETTE.Border, 1.1, 0.45)
+	styleButton(b, 12)
+	return b
+end
+
+local bayModeBtn = makeBayChip(UDim2.new(0, 12, 0, 34), UDim2.new(0.32, -8, 0, 30), PALETTE.Control)
+local bayArenaBtn = makeBayChip(UDim2.new(0.33, 4, 0, 34), UDim2.new(0.34, -8, 0, 30), PALETTE.Control)
+local bayCapBtn = makeBayChip(UDim2.new(0.68, 0, 0, 34), UDim2.new(0.14, -4, 0, 30), Color3.fromRGB(36, 78, 138))
+local bayBotsBtn = makeBayChip(UDim2.new(0.83, 0, 0, 34), UDim2.new(0.17, -12, 0, 30), PALETTE.Green)
+
+local bayDiffBtn = makeBayChip(UDim2.new(0, 12, 0, 68), UDim2.new(0.24, -6, 0, 26), PALETTE.Amber)
+local bayVigBtn = makeBayChip(UDim2.new(0.25, 4, 0, 68), UDim2.new(0.36, -6, 0, 26), Color3.fromRGB(28, 114, 214))
+local bayCoyBtn = makeBayChip(UDim2.new(0.62, 4, 0, 68), UDim2.new(0.38, -16, 0, 26), Color3.fromRGB(218, 94, 28))
+
+local bayStartBtn = Instance.new("TextButton")
+bayStartBtn.Size = UDim2.new(1, -24, 0, 34)
+bayStartBtn.Position = UDim2.new(0, 12, 1, -40)
+bayStartBtn.BackgroundColor3 = PALETTE.Green
+bayStartBtn.Font = Enum.Font.GothamBlack
+bayStartBtn.TextColor3 = PALETTE.TextMain
+bayStartBtn.Text = "INICIAR PARTIDA AHORA"
+bayStartBtn.Parent = bayDock
+makeCorner(bayStartBtn, 8)
+makeStroke(bayStartBtn, Color3.fromRGB(255, 255, 255), 1.3, 0.5)
+styleButton(bayStartBtn, 15)
+
+bayModeBtn.MouseButton1Click:Connect(function()
+	local room = getMyRoom()
+	if not room or room.HostUserId ~= player.UserId then return end
+	local idx = table.find(MODE_ORDER, room.Mode) or 1
+	lobbyActionRemote:FireServer("UpdateRoom", { Mode = MODE_ORDER[(idx % #MODE_ORDER) + 1] })
+end)
+
+bayArenaBtn.MouseButton1Click:Connect(function()
+	local room = getMyRoom()
+	if not room or room.HostUserId ~= player.UserId then return end
+	local idx = table.find(ARENA_IDS, room.ArenaId) or 1
+	lobbyActionRemote:FireServer("UpdateRoom", { ArenaId = ARENA_IDS[(idx % #ARENA_IDS) + 1] })
+end)
+
+bayCapBtn.MouseButton1Click:Connect(function()
+	local room = getMyRoom()
+	if not room or room.HostUserId ~= player.UserId then return end
+	local nextCap = room.MaxPlayers + 1
+	if nextCap > 6 then
+		nextCap = math.max(2, #room.Members)
+	end
+	lobbyActionRemote:FireServer("UpdateRoom", { MaxPlayers = nextCap })
+end)
+
+bayBotsBtn.MouseButton1Click:Connect(function()
+	local room = getMyRoom()
+	if not room or room.HostUserId ~= player.UserId then return end
+	lobbyActionRemote:FireServer("UpdateRoom", { FillBots = not room.FillBots })
+end)
+
+bayDiffBtn.MouseButton1Click:Connect(function()
+	local room = getMyRoom()
+	if not room or room.HostUserId ~= player.UserId then return end
+	local idx = table.find(DIFF_ORDER, room.BotDifficulty) or 2
+	lobbyActionRemote:FireServer("UpdateRoom", { BotDifficulty = DIFF_ORDER[(idx % #DIFF_ORDER) + 1] })
+end)
+
+bayVigBtn.MouseButton1Click:Connect(function()
+	lobbyActionRemote:FireServer("SetTeam", { Team = "Vigilantes" })
+end)
+
+bayCoyBtn.MouseButton1Click:Connect(function()
+	lobbyActionRemote:FireServer("SetTeam", { Team = "Coyotes" })
+end)
+
+bayStartBtn.MouseButton1Click:Connect(function()
+	local room = getMyRoom()
+	if not room then return end
+	if room.HostUserId == player.UserId then
+		lobbyActionRemote:FireServer("StartMatch")
+	else
+		lobbyActionRemote:FireServer("ToggleReady")
+	end
+end)
+
+-- =========================================================================
+-- 3. CONTENEDOR MODAL COMPARTIDO PARA LAS 5 ESTACIONES DE RUTA 66
+-- =========================================================================
+local modalBackdrop = Instance.new("Frame")
+modalBackdrop.Name = "StationModalBackdrop"
+modalBackdrop.Size = UDim2.fromScale(1, 1)
+modalBackdrop.BackgroundColor3 = Color3.fromRGB(6, 8, 14)
+modalBackdrop.BackgroundTransparency = 0.35
+modalBackdrop.Visible = false
+modalBackdrop.ZIndex = 12
+modalBackdrop.Parent = lobbyGui
+
+local freeMouseBtn = Instance.new("TextButton")
+freeMouseBtn.Size = UDim2.new(0, 0, 0, 0)
+freeMouseBtn.BackgroundTransparency = 1
+freeMouseBtn.Text = ""
+freeMouseBtn.Modal = true
+freeMouseBtn.Parent = modalBackdrop
+
+local modalWindow = Instance.new("Frame")
+modalWindow.AnchorPoint = Vector2.new(0.5, 0.5)
+modalWindow.Position = UDim2.fromScale(0.5, 0.5)
+modalWindow.Size = UDim2.fromScale(0.90, 0.80)
+modalWindow.BackgroundColor3 = PALETTE.BgDark
+modalWindow.ZIndex = 13
+modalWindow.Parent = modalBackdrop
+makeCorner(modalWindow, 14)
+local modalStroke = makeStroke(modalWindow, PALETTE.Accent, 2, 0.15)
+
+local modalSizeConstraint = Instance.new("UISizeConstraint")
+modalSizeConstraint.MaxSize = Vector2.new(780, 510)
+modalSizeConstraint.Parent = modalWindow
+
+local modalTitle = Instance.new("TextLabel")
+modalTitle.Size = UDim2.new(1, -76, 0, 40)
+modalTitle.Position = UDim2.new(0, 18, 0, 8)
+modalTitle.BackgroundTransparency = 1
+modalTitle.Font = Enum.Font.GothamBlack
+modalTitle.TextColor3 = PALETTE.Gold
+modalTitle.TextXAlignment = Enum.TextXAlignment.Left
+modalTitle.TextScaled = true
+modalTitle.ZIndex = 14
+modalTitle.Text = "ESTACIÓN"
+modalTitle.Parent = modalWindow
+styleTextBounds(modalTitle, 15, 22)
+
+local closeModalBtn = Instance.new("TextButton")
+closeModalBtn.Size = UDim2.new(0, 38, 0, 34)
+closeModalBtn.Position = UDim2.new(1, -50, 0, 11)
+closeModalBtn.BackgroundColor3 = PALETTE.Red
+closeModalBtn.Font = Enum.Font.GothamBlack
+closeModalBtn.TextColor3 = PALETTE.TextMain
+closeModalBtn.Text = "X"
+closeModalBtn.ZIndex = 14
+closeModalBtn.Parent = modalWindow
+makeCorner(closeModalBtn, 8)
+styleButton(closeModalBtn, 16)
+
+local function makeStationPage(): Frame
+	local page = Instance.new("Frame")
+	page.Size = UDim2.new(1, -28, 1, -64)
+	page.Position = UDim2.new(0, 14, 0, 54)
+	page.BackgroundTransparency = 1
+	page.Visible = false
+	page.ZIndex = 14
+	page.Parent = modalWindow
+	return page
+end
+
+local vehiclesPage = makeStationPage()
+local classesPage = makeStationPage()
+local upgradesPage = makeStationPage()
+local roulettePage = makeStationPage()
+local robuxPage = makeStationPage()
+
+-- -------------------------------------------------------------------------
+-- PÁGINA A: SELECTOR DE VEHÍCULOS 3D (PODIO DEL TALLER)
+-- -------------------------------------------------------------------------
+local vpFrame = Instance.new("ViewportFrame")
+vpFrame.Size = UDim2.new(0.54, -8, 1, -12)
+vpFrame.Position = UDim2.new(0, 0, 0, 6)
+vpFrame.BackgroundColor3 = PALETTE.Inset
+vpFrame.Ambient = Color3.fromRGB(198, 206, 225)
+vpFrame.LightColor = Color3.fromRGB(255, 250, 236)
+vpFrame.LightDirection = Vector3.new(-1, -1.2, -1)
+vpFrame.ZIndex = 15
+vpFrame.Parent = vehiclesPage
+makeCorner(vpFrame, 10)
+makeStroke(vpFrame, PALETTE.Border, 1.2, 0.45)
+
+local vpWorld = Instance.new("WorldModel")
+vpWorld.Parent = vpFrame
 local vpCam = Instance.new("Camera")
-vpCam.FieldOfView = 45
-vpCam.Parent = viewport
-viewport.CurrentCamera = vpCam
-
-local vehCounterBadge = Instance.new("TextLabel")
-vehCounterBadge.Size = UDim2.new(0, 62, 0, 20)
-vehCounterBadge.Position = UDim2.new(1, -70, 1, -26)
-vehCounterBadge.BackgroundColor3 = Color3.fromRGB(10, 13, 20)
-vehCounterBadge.BackgroundTransparency = 0.25
-vehCounterBadge.Font = Enum.Font.GothamBold
-vehCounterBadge.TextColor3 = PALETTE.TextSub
-vehCounterBadge.TextSize = 11
-vehCounterBadge.Text = "1 / " .. tostring(#VEHICLE_IDS)
-vehCounterBadge.Parent = viewport
-makeCorner(vehCounterBadge, 5)
+vpCam.FieldOfView = 44
+vpCam.Parent = vpFrame
+vpFrame.CurrentCamera = vpCam
 
 local previewCar: Model? = nil
 local previewAngle = 0
-local previewCenter = Vector3.new(0, 1.0, 0)
+local previewCenter = Vector3.zero
 local previewDist = 22
 
--- Insignia de facción con alto contraste (fondo oscuro + borde/texto de color)
+local vehInfoCol = Instance.new("Frame")
+vehInfoCol.Size = UDim2.new(0.46, -8, 1, -12)
+vehInfoCol.Position = UDim2.new(0.54, 8, 0, 6)
+vehInfoCol.BackgroundColor3 = PALETTE.Panel
+vehInfoCol.ZIndex = 15
+vehInfoCol.Parent = vehiclesPage
+makeCorner(vehInfoCol, 10)
+addPadding(vehInfoCol, 14, 14)
+
 local factionBadge = Instance.new("TextLabel")
-factionBadge.Size = UDim2.new(1, -20, 0, 22)
-factionBadge.Position = UDim2.new(0, 10, 0.48, 8)
+factionBadge.Size = UDim2.new(1, 0, 0, 24)
 factionBadge.BackgroundColor3 = PALETTE.Inset
 factionBadge.Font = Enum.Font.GothamBlack
 factionBadge.TextColor3 = PALETTE.Blue
 factionBadge.TextScaled = true
-factionBadge.Text = "THE VIGILANTES"
-factionBadge.Parent = leftPanel
+factionBadge.ZIndex = 16
+factionBadge.Parent = vehInfoCol
 makeCorner(factionBadge, 6)
-local factionStroke = makeStroke(factionBadge, PALETTE.Blue, 1.4, 0.2)
+local factionStroke = makeStroke(factionBadge, PALETTE.Blue, 1.3, 0.25)
 styleTextBounds(factionBadge, 10, 12)
 
 local vehNavRow = Instance.new("Frame")
-vehNavRow.Size = UDim2.new(1, -20, 0, 36)
-vehNavRow.Position = UDim2.new(0, 10, 0.54, 8)
+vehNavRow.Size = UDim2.new(1, 0, 0, 42)
+vehNavRow.Position = UDim2.new(0, 0, 0, 34)
 vehNavRow.BackgroundTransparency = 1
-vehNavRow.Parent = leftPanel
+vehNavRow.ZIndex = 16
+vehNavRow.Parent = vehInfoCol
 
 local prevVehBtn = Instance.new("TextButton")
-prevVehBtn.Size = UDim2.new(0, 38, 1, 0)
+prevVehBtn.Size = UDim2.new(0, 42, 1, 0)
 prevVehBtn.BackgroundColor3 = PALETTE.Control
 prevVehBtn.Font = Enum.Font.GothamBlack
 prevVehBtn.TextColor3 = PALETTE.Gold
 prevVehBtn.Text = "<"
+prevVehBtn.ZIndex = 16
 prevVehBtn.Parent = vehNavRow
 makeCorner(prevVehBtn, 8)
-makeStroke(prevVehBtn, PALETTE.Border, 1, 0.5)
-styleButton(prevVehBtn, 16)
+styleButton(prevVehBtn, 18)
 
 local vehNameLbl = Instance.new("TextLabel")
-vehNameLbl.Size = UDim2.new(1, -88, 1, 0)
-vehNameLbl.Position = UDim2.new(0, 44, 0, 0)
+vehNameLbl.Size = UDim2.new(1, -96, 1, 0)
+vehNameLbl.Position = UDim2.new(0, 48, 0, 0)
 vehNameLbl.BackgroundTransparency = 1
 vehNameLbl.Font = Enum.Font.GothamBlack
 vehNameLbl.TextColor3 = PALETTE.TextMain
 vehNameLbl.TextScaled = true
-vehNameLbl.Text = "RATTLER"
+vehNameLbl.ZIndex = 16
 vehNameLbl.Parent = vehNavRow
-styleTextBounds(vehNameLbl, 14, 21)
+styleTextBounds(vehNameLbl, 14, 22)
 
 local nextVehBtn = Instance.new("TextButton")
-nextVehBtn.Size = UDim2.new(0, 38, 1, 0)
-nextVehBtn.Position = UDim2.new(1, -38, 0, 0)
+nextVehBtn.Size = UDim2.new(0, 42, 1, 0)
+nextVehBtn.Position = UDim2.new(1, -42, 0, 0)
 nextVehBtn.BackgroundColor3 = PALETTE.Control
 nextVehBtn.Font = Enum.Font.GothamBlack
 nextVehBtn.TextColor3 = PALETTE.Gold
 nextVehBtn.Text = ">"
+nextVehBtn.ZIndex = 16
 nextVehBtn.Parent = vehNavRow
 makeCorner(nextVehBtn, 8)
-makeStroke(nextVehBtn, PALETTE.Border, 1, 0.5)
-styleButton(nextVehBtn, 16)
+styleButton(nextVehBtn, 18)
 
 local specialLbl = Instance.new("TextLabel")
-specialLbl.Size = UDim2.new(1, -20, 0, 18)
-specialLbl.Position = UDim2.new(0, 10, 0.63, 6)
+specialLbl.Size = UDim2.new(1, 0, 0, 22)
+specialLbl.Position = UDim2.new(0, 0, 0, 84)
 specialLbl.BackgroundTransparency = 1
 specialLbl.Font = Enum.Font.GothamBlack
-specialLbl.TextColor3 = Color3.fromRGB(110, 240, 128)
+specialLbl.TextColor3 = PALETTE.RadGreen
 specialLbl.TextScaled = true
-specialLbl.Text = "★ ESPECIAL"
-specialLbl.Parent = leftPanel
-styleTextBounds(specialLbl, 10, 13)
+specialLbl.ZIndex = 16
+specialLbl.Parent = vehInfoCol
+styleTextBounds(specialLbl, 11, 14)
 
 local specialDescLbl = Instance.new("TextLabel")
-specialDescLbl.Size = UDim2.new(1, -20, 0, 26)
-specialDescLbl.Position = UDim2.new(0, 10, 0.68, 4)
+specialDescLbl.Size = UDim2.new(1, 0, 0, 42)
+specialDescLbl.Position = UDim2.new(0, 0, 0, 108)
 specialDescLbl.BackgroundTransparency = 1
 specialDescLbl.Font = Enum.Font.Gotham
 specialDescLbl.TextColor3 = PALETTE.TextSub
 specialDescLbl.TextWrapped = true
 specialDescLbl.TextScaled = true
-specialDescLbl.Text = ""
-specialDescLbl.Parent = leftPanel
-styleTextBounds(specialDescLbl, 9, 11)
+specialDescLbl.ZIndex = 16
+specialDescLbl.Parent = vehInfoCol
+styleTextBounds(specialDescLbl, 10, 13)
 
-local statLabels: { { Label: TextLabel, Key: string } } = {}
-local function createStatRow(yScale: number, key: string, barColor: Color3): Frame
+local function makeVehStatBar(yPos: number, labelText: string, barColor: Color3): Frame
 	local row = Instance.new("Frame")
-	row.Size = UDim2.new(1, -20, 0, 18)
-	row.Position = UDim2.new(0, 10, yScale, 0)
+	row.Size = UDim2.new(1, 0, 0, 22)
+	row.Position = UDim2.new(0, 0, 0, yPos)
 	row.BackgroundTransparency = 1
-	row.Parent = leftPanel
+	row.ZIndex = 16
+	row.Parent = vehInfoCol
 
 	local lbl = Instance.new("TextLabel")
-	lbl.Size = UDim2.new(0.36, 0, 1, 0)
+	lbl.Size = UDim2.new(0.38, 0, 1, 0)
 	lbl.BackgroundTransparency = 1
 	lbl.Font = Enum.Font.GothamBold
 	lbl.TextColor3 = PALETTE.TextSub
 	lbl.TextXAlignment = Enum.TextXAlignment.Left
 	lbl.TextScaled = true
-	lbl.Text = I18n.T(key)
+	lbl.Text = labelText
+	lbl.ZIndex = 16
 	lbl.Parent = row
-	styleTextBounds(lbl, 9, 12)
-	table.insert(statLabels, { Label = lbl, Key = key })
+	styleTextBounds(lbl, 10, 12)
 
 	local bg = Instance.new("Frame")
-	bg.Size = UDim2.new(0.62, 0, 0.62, 0)
-	bg.Position = UDim2.new(0.38, 0, 0.19, 0)
+	bg.Size = UDim2.new(0.60, 0, 0, 12)
+	bg.Position = UDim2.new(0.40, 0, 0.5, -6)
 	bg.BackgroundColor3 = PALETTE.Inset
 	bg.BorderSizePixel = 0
+	bg.ZIndex = 16
 	bg.Parent = row
 	makeCorner(bg, 4)
 
@@ -406,17 +694,283 @@ local function createStatRow(yScale: number, key: string, barColor: Color3): Fra
 	fill.Size = UDim2.fromScale(0.5, 1)
 	fill.BackgroundColor3 = barColor
 	fill.BorderSizePixel = 0
+	fill.ZIndex = 17
 	fill.Parent = bg
 	makeCorner(fill, 4)
 	return fill
 end
 
-local spdFill = createStatRow(0.76, "STAT_SPEED", Color3.fromRGB(65, 195, 255))
-local armFill = createStatRow(0.83, "STAT_ARMOR", Color3.fromRGB(90, 225, 115))
-local spcFill = createStatRow(0.90, "STAT_SPECIAL", Color3.fromRGB(255, 165, 50))
+local spdFill = makeVehStatBar(162, "Velocidad", Color3.fromRGB(65, 195, 255))
+local armFill = makeVehStatBar(192, "Blindaje", Color3.fromRGB(90, 225, 115))
+local spcFill = makeVehStatBar(222, "Poder Esp.", Color3.fromRGB(255, 165, 50))
 
-local function refreshVehiclePreview()
-	local vId = VEHICLE_IDS[selectedVehicleIdx]
+local vehUpgradeSummaryLbl = Instance.new("TextLabel")
+vehUpgradeSummaryLbl.Size = UDim2.new(1, 0, 0, 32)
+vehUpgradeSummaryLbl.Position = UDim2.new(0, 0, 0, 256)
+vehUpgradeSummaryLbl.BackgroundTransparency = 1
+vehUpgradeSummaryLbl.Font = Enum.Font.GothamBold
+vehUpgradeSummaryLbl.TextColor3 = PALETTE.Gold
+vehUpgradeSummaryLbl.TextScaled = true
+vehUpgradeSummaryLbl.ZIndex = 16
+vehUpgradeSummaryLbl.Parent = vehInfoCol
+styleTextBounds(vehUpgradeSummaryLbl, 10, 13)
+
+local confirmVehBtn = Instance.new("TextButton")
+confirmVehBtn.Size = UDim2.new(1, 0, 0, 40)
+confirmVehBtn.Position = UDim2.new(0, 0, 1, -42)
+confirmVehBtn.BackgroundColor3 = PALETTE.Green
+confirmVehBtn.Font = Enum.Font.GothamBlack
+confirmVehBtn.TextColor3 = PALETTE.TextMain
+confirmVehBtn.Text = "EQUIPADO EN TALLER"
+confirmVehBtn.ZIndex = 16
+confirmVehBtn.Parent = vehInfoCol
+makeCorner(confirmVehBtn, 8)
+styleButton(confirmVehBtn, 14)
+
+-- -------------------------------------------------------------------------
+-- PÁGINA B: PUESTO DE CLASES DE PILOTO (ESTACIÓN SEPARADA)
+-- -------------------------------------------------------------------------
+local classesScroll = Instance.new("ScrollingFrame")
+classesScroll.Size = UDim2.fromScale(1, 1)
+classesScroll.BackgroundTransparency = 1
+classesScroll.BorderSizePixel = 0
+classesScroll.ScrollBarThickness = 6
+classesScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+classesScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+classesScroll.ZIndex = 15
+classesScroll.Parent = classesPage
+
+local classesLayout = Instance.new("UIListLayout")
+classesLayout.Padding = UDim.new(0, 8)
+classesLayout.Parent = classesScroll
+
+-- -------------------------------------------------------------------------
+-- PÁGINA C: TALLER DE MEJORAS DE VEHÍCULO (ESTACIÓN SEPARADA)
+-- -------------------------------------------------------------------------
+local upgHeaderLbl = Instance.new("TextLabel")
+upgHeaderLbl.Size = UDim2.new(1, 0, 0, 28)
+upgHeaderLbl.BackgroundTransparency = 1
+upgHeaderLbl.Font = Enum.Font.GothamBlack
+upgHeaderLbl.TextColor3 = PALETTE.TextSub
+upgHeaderLbl.TextXAlignment = Enum.TextXAlignment.Left
+upgHeaderLbl.TextScaled = true
+upgHeaderLbl.ZIndex = 15
+upgHeaderLbl.Parent = upgradesPage
+styleTextBounds(upgHeaderLbl, 11, 15)
+
+local upgListFrame = Instance.new("Frame")
+upgListFrame.Size = UDim2.new(1, 0, 1, -36)
+upgListFrame.Position = UDim2.new(0, 0, 0, 34)
+upgListFrame.BackgroundTransparency = 1
+upgListFrame.ZIndex = 15
+upgListFrame.Parent = upgradesPage
+
+local upgLayout = Instance.new("UIListLayout")
+upgLayout.Padding = UDim.new(0, 10)
+upgLayout.Parent = upgListFrame
+
+-- -------------------------------------------------------------------------
+-- PÁGINA D: RULETA RADIACTIVA DE DESAFÍOS
+-- -------------------------------------------------------------------------
+local rouletteSubLbl = Instance.new("TextLabel")
+rouletteSubLbl.Size = UDim2.new(1, 0, 0, 26)
+rouletteSubLbl.BackgroundTransparency = 1
+rouletteSubLbl.Font = Enum.Font.GothamBold
+rouletteSubLbl.TextColor3 = PALETTE.TextSub
+rouletteSubLbl.TextScaled = true
+rouletteSubLbl.ZIndex = 15
+rouletteSubLbl.Text = "Gira la ruleta para activar un reto cronometrado y ganar Monedas Radiactivas en tu próxima partida:"
+rouletteSubLbl.Parent = roulettePage
+styleTextBounds(rouletteSubLbl, 10, 14)
+
+local rouletteGridFrame = Instance.new("Frame")
+rouletteGridFrame.Size = UDim2.new(1, 0, 1, -92)
+rouletteGridFrame.Position = UDim2.new(0, 0, 0, 34)
+rouletteGridFrame.BackgroundTransparency = 1
+rouletteGridFrame.ZIndex = 15
+rouletteGridFrame.Parent = roulettePage
+
+local rouletteGrid = Instance.new("UIGridLayout")
+rouletteGrid.CellSize = UDim2.new(0.32, 0, 0.47, 0)
+rouletteGrid.CellPadding = UDim2.new(0.02, 0, 0.05, 0)
+rouletteGrid.Parent = rouletteGridFrame
+
+local rouletteCards: { { Card: Frame, Stroke: UIStroke, Id: string } } = {}
+for idx, ch in ipairs(ProgressionConfig.CHALLENGES) do
+	local card = Instance.new("Frame")
+	card.Name = "Challenge_" .. idx
+	card.BackgroundColor3 = PALETTE.Card
+	card.ZIndex = 16
+	card.Parent = rouletteGridFrame
+	makeCorner(card, 10)
+	local st = makeStroke(card, ch.Color, 1.8, 0.55)
+	addPadding(card, 10, 8)
+
+	local tLbl = Instance.new("TextLabel")
+	tLbl.Size = UDim2.new(1, 0, 0, 22)
+	tLbl.BackgroundTransparency = 1
+	tLbl.Font = Enum.Font.GothamBlack
+	tLbl.TextColor3 = ch.Color
+	tLbl.TextScaled = true
+	tLbl.Text = ch.Title
+	tLbl.ZIndex = 17
+	tLbl.Parent = card
+	styleTextBounds(tLbl, 11, 15)
+
+	local dLbl = Instance.new("TextLabel")
+	dLbl.Size = UDim2.new(1, 0, 0.50, 0)
+	dLbl.Position = UDim2.new(0, 0, 0, 26)
+	dLbl.BackgroundTransparency = 1
+	dLbl.Font = Enum.Font.Gotham
+	dLbl.TextColor3 = PALETTE.TextMain
+	dLbl.TextWrapped = true
+	dLbl.TextScaled = true
+	dLbl.Text = ch.Description
+	dLbl.ZIndex = 17
+	dLbl.Parent = card
+	styleTextBounds(dLbl, 10, 13)
+
+	local rewRow = Instance.new("Frame")
+	rewRow.Size = UDim2.new(1, 0, 0, 24)
+	rewRow.Position = UDim2.new(0, 0, 1, -24)
+	rewRow.BackgroundColor3 = PALETTE.Inset
+	rewRow.ZIndex = 17
+	rewRow.Parent = card
+	makeCorner(rewRow, 6)
+
+	ProgressionConfig.CreateRadCoinIcon(rewRow, UDim2.new(0, 18, 0, 18), UDim2.new(0, 8, 0.5, 0), Vector2.new(0, 0.5)).ZIndex = 18
+
+	local rewTxt = Instance.new("TextLabel")
+	rewTxt.Size = UDim2.new(1, -34, 1, 0)
+	rewTxt.Position = UDim2.new(0, 30, 0, 0)
+	rewTxt.BackgroundTransparency = 1
+	rewTxt.Font = Enum.Font.GothamBlack
+	rewTxt.TextColor3 = PALETTE.RadGreen
+	rewTxt.TextXAlignment = Enum.TextXAlignment.Left
+	rewTxt.TextScaled = true
+	rewTxt.Text = string.format("+%d MONEDAS RAD", ch.RewardCoins)
+	rewTxt.ZIndex = 18
+	rewTxt.Parent = rewRow
+	styleTextBounds(rewTxt, 10, 12)
+
+	table.insert(rouletteCards, { Card = card, Stroke = st, Id = ch.Id })
+end
+
+local spinRouletteBtn = Instance.new("TextButton")
+spinRouletteBtn.Size = UDim2.new(0, 320, 0, 44)
+spinRouletteBtn.AnchorPoint = Vector2.new(0.5, 1)
+spinRouletteBtn.Position = UDim2.new(0.5, 0, 1, -2)
+spinRouletteBtn.BackgroundColor3 = PALETTE.Accent
+spinRouletteBtn.Font = Enum.Font.GothamBlack
+spinRouletteBtn.TextColor3 = PALETTE.TextMain
+spinRouletteBtn.Text = "GIRAR RULETA DE DESAFÍOS"
+spinRouletteBtn.ZIndex = 16
+spinRouletteBtn.Parent = roulettePage
+makeCorner(spinRouletteBtn, 10)
+makeStroke(spinRouletteBtn, PALETTE.RadGreen, 1.8, 0.25)
+styleButton(spinRouletteBtn, 16)
+
+spinRouletteBtn.MouseButton1Click:Connect(function()
+	if isSpinningRoulette then
+		return
+	end
+	progressionRemote:FireServer("SpinRoulette")
+end)
+
+-- -------------------------------------------------------------------------
+-- PÁGINA E: SURTIDOR RADIACTIVO (PACKS DE MONEDAS CON ROBUX)
+-- -------------------------------------------------------------------------
+local robuxSubLbl = Instance.new("TextLabel")
+robuxSubLbl.Size = UDim2.new(1, 0, 0, 28)
+robuxSubLbl.BackgroundTransparency = 1
+robuxSubLbl.Font = Enum.Font.GothamBold
+robuxSubLbl.TextColor3 = PALETTE.TextSub
+robuxSubLbl.TextScaled = true
+robuxSubLbl.ZIndex = 15
+robuxSubLbl.Text = "También puedes encontrar Monedas Radiactivas gratis explorando la arena o completando desafíos de la Ruleta:"
+robuxSubLbl.Parent = robuxPage
+styleTextBounds(robuxSubLbl, 10, 14)
+
+local packsRow = Instance.new("Frame")
+packsRow.Size = UDim2.new(1, 0, 1, -44)
+packsRow.Position = UDim2.new(0, 0, 0, 38)
+packsRow.BackgroundTransparency = 1
+packsRow.ZIndex = 15
+packsRow.Parent = robuxPage
+
+for idx, pack in ipairs(ProgressionConfig.ROBUX_COIN_PACKS) do
+	local card = Instance.new("Frame")
+	card.Size = UDim2.new(0.31, 0, 0.92, 0)
+	card.Position = UDim2.new((idx - 1) * 0.345, 0, 0.04, 0)
+	card.BackgroundColor3 = PALETTE.Card
+	card.ZIndex = 16
+	card.Parent = packsRow
+	makeCorner(card, 12)
+	makeStroke(card, PALETTE.RadGreen, 1.8, 0.35)
+	addPadding(card, 14, 14)
+
+	local tag = Instance.new("TextLabel")
+	tag.Size = UDim2.new(1, 0, 0, 22)
+	tag.BackgroundColor3 = PALETTE.Inset
+	tag.Font = Enum.Font.GothamBlack
+	tag.TextColor3 = PALETTE.Gold
+	tag.TextScaled = true
+	tag.Text = pack.BonusTag
+	tag.ZIndex = 17
+	tag.Parent = card
+	makeCorner(tag, 6)
+	styleTextBounds(tag, 10, 12)
+
+	local icon = ProgressionConfig.CreateRadCoinIcon(card, UDim2.new(0, 68, 0, 68), UDim2.new(0.5, 0, 0, 44), Vector2.new(0.5, 0))
+	icon.ZIndex = 17
+
+	local pName = Instance.new("TextLabel")
+	pName.Size = UDim2.new(1, 0, 0, 26)
+	pName.Position = UDim2.new(0, 0, 0, 126)
+	pName.BackgroundTransparency = 1
+	pName.Font = Enum.Font.GothamBlack
+	pName.TextColor3 = PALETTE.TextMain
+	pName.TextScaled = true
+	pName.Text = pack.Name
+	pName.ZIndex = 17
+	pName.Parent = card
+	styleTextBounds(pName, 12, 17)
+
+	local pCoins = Instance.new("TextLabel")
+	pCoins.Size = UDim2.new(1, 0, 0, 34)
+	pCoins.Position = UDim2.new(0, 0, 0, 156)
+	pCoins.BackgroundTransparency = 1
+	pCoins.Font = Enum.Font.GothamBlack
+	pCoins.TextColor3 = PALETTE.RadGreen
+	pCoins.TextScaled = true
+	pCoins.Text = string.format("+%d MONEDAS RAD", pack.Coins)
+	pCoins.ZIndex = 17
+	pCoins.Parent = card
+	styleTextBounds(pCoins, 14, 21)
+
+	local buyBtn = Instance.new("TextButton")
+	buyBtn.Size = UDim2.new(1, 0, 0, 42)
+	buyBtn.Position = UDim2.new(0, 0, 1, -42)
+	buyBtn.BackgroundColor3 = PALETTE.Green
+	buyBtn.Font = Enum.Font.GothamBlack
+	buyBtn.TextColor3 = PALETTE.TextMain
+	buyBtn.Text = string.format("R$ %d", pack.RobuxPrice)
+	buyBtn.ZIndex = 17
+	buyBtn.Parent = card
+	makeCorner(buyBtn, 8)
+	styleButton(buyBtn, 16)
+
+	buyBtn.MouseButton1Click:Connect(function()
+		playUiTick(1.4)
+		progressionRemote:FireServer("PromptRobuxPack", { PackId = pack.Id })
+	end)
+end
+
+-- =========================================================================
+-- FUNCIONES DE RENDERIZADO DE PÁGINAS Y PERFIL
+-- =========================================================================
+local function refreshVehicleModalPreview()
+	local vId = getSelectedVehicleId()
 	local vCfg = Config.VEHICLE_TYPES[vId]
 	if not vCfg then
 		return
@@ -425,13 +979,15 @@ local function refreshVehiclePreview()
 	factionBadge.Text = string.upper(faction.Name)
 	factionBadge.TextColor3 = faction.Color
 	factionStroke.Color = faction.Color
-	vehCounterBadge.Text = string.format("%d / %d", selectedVehicleIdx, #VEHICLE_IDS)
 	vehNameLbl.Text = string.upper(vCfg.DisplayName)
-	specialLbl.Text = "★ " .. string.upper(vCfg.SpecialName)
+	specialLbl.Text = "* " .. string.upper(vCfg.SpecialName)
 	specialDescLbl.Text = I18n.T("DESC_" .. vId)
-	spdFill.Size = UDim2.fromScale(math.clamp((vCfg.MaxSpeed or 60) / 85, 0.15, 1), 1)
-	armFill.Size = UDim2.fromScale(math.clamp((vCfg.MaxHealth or 100) / 160, 0.15, 1), 1)
-	spcFill.Size = UDim2.fromScale(math.clamp((vCfg.SpecialDamage or 35) / 60, 0.15, 1), 1)
+
+	local lv = getLevelsForVehicle(vId)
+	spdFill.Size = UDim2.fromScale(math.clamp(((vCfg.MaxSpeed or 60) * (1 + lv.Engine * 0.04)) / 95, 0.15, 1), 1)
+	armFill.Size = UDim2.fromScale(math.clamp(((vCfg.MaxHealth or 100) * (1 + lv.Armor * 0.08)) / 190, 0.15, 1), 1)
+	spcFill.Size = UDim2.fromScale(math.clamp((vCfg.SpecialPower or 75) / 100, 0.15, 1), 1)
+	vehUpgradeSummaryLbl.Text = string.format("Taller: Blindaje Nv.%d | Motor Nv.%d | Turbo Nv.%d | MG Nv.%d", lv.Armor, lv.Engine, lv.Turbo, lv.Cooling)
 
 	if previewCar then
 		previewCar:Destroy()
@@ -439,7 +995,7 @@ local function refreshVehiclePreview()
 	end
 	local ok, car = pcall(function()
 		return VehicleFactory.CreateCar({
-			Name = "LobbyPreview_" .. vId,
+			Name = "ModalPreview_" .. vId,
 			CFrame = CFrame.new(0, 0, 0),
 			IsBot = false,
 			VehicleType = vId,
@@ -454,7 +1010,7 @@ local function refreshVehiclePreview()
 				desc.Enabled = false
 			end
 		end
-		car.Parent = worldModel
+		car.Parent = vpWorld
 		previewCar = car
 		local boxCF, boxSize = car:GetBoundingBox()
 		previewCenter = boxCF.Position
@@ -462,574 +1018,390 @@ local function refreshVehiclePreview()
 	end
 end
 
+local function renderClassesPage()
+	for _, ch in ipairs(classesScroll:GetChildren()) do
+		if ch:IsA("Frame") then
+			ch:Destroy()
+		end
+	end
+
+	for _, classId in ipairs(ProgressionConfig.CLASS_ORDER) do
+		local cls = ProgressionConfig.PILOT_CLASSES[classId]
+		if not cls then
+			continue
+		end
+		local unlocked = profile.UnlockedClasses[classId] == true
+		local equipped = profile.EquippedClass == classId
+
+		local row = Instance.new("Frame")
+		row.Size = UDim2.new(1, -10, 0, 74)
+		row.BackgroundColor3 = PALETTE.Card
+		row.ZIndex = 16
+		row.Parent = classesScroll
+		makeCorner(row, 10)
+		makeStroke(row, if equipped then PALETTE.RadGreen else cls.AccentColor, if equipped then 2.2 else 1.2, if equipped then 0.05 else 0.55)
+		addPadding(row, 12, 8)
+
+		local nameLbl = Instance.new("TextLabel")
+		nameLbl.Size = UDim2.new(0.60, 0, 0, 22)
+		nameLbl.BackgroundTransparency = 1
+		nameLbl.Font = Enum.Font.GothamBlack
+		nameLbl.TextColor3 = cls.AccentColor
+		nameLbl.TextXAlignment = Enum.TextXAlignment.Left
+		nameLbl.TextScaled = true
+		nameLbl.Text = string.format("%s  [%s]", string.upper(cls.Name), cls.Tagline)
+		nameLbl.ZIndex = 17
+		nameLbl.Parent = row
+		styleTextBounds(nameLbl, 11, 15)
+
+		local descLbl = Instance.new("TextLabel")
+		descLbl.Size = UDim2.new(0.62, 0, 0, 34)
+		descLbl.Position = UDim2.new(0, 0, 0, 24)
+		descLbl.BackgroundTransparency = 1
+		descLbl.Font = Enum.Font.Gotham
+		descLbl.TextColor3 = PALETTE.TextMain
+		descLbl.TextXAlignment = Enum.TextXAlignment.Left
+		descLbl.TextWrapped = true
+		descLbl.TextScaled = true
+		descLbl.Text = cls.Description
+		descLbl.ZIndex = 17
+		descLbl.Parent = row
+		styleTextBounds(descLbl, 10, 12)
+
+		if unlocked then
+			local eqBtn = Instance.new("TextButton")
+			eqBtn.Size = UDim2.new(0.34, 0, 0, 42)
+			eqBtn.Position = UDim2.new(0.66, 0, 0.5, -21)
+			eqBtn.BackgroundColor3 = if equipped then PALETTE.Green else PALETTE.Blue
+			eqBtn.Font = Enum.Font.GothamBlack
+			eqBtn.TextColor3 = PALETTE.TextMain
+			eqBtn.Text = if equipped then "* CLASE EQUIPADA" else "EQUIPAR CLASE"
+			eqBtn.ZIndex = 17
+			eqBtn.Parent = row
+			makeCorner(eqBtn, 8)
+			styleButton(eqBtn, 13)
+
+			if not equipped then
+				eqBtn.MouseButton1Click:Connect(function()
+					playUiTick(1.5)
+					progressionRemote:FireServer("BuyOrEquipClass", { ClassId = classId })
+				end)
+			end
+		else
+			local buyCoinBtn = Instance.new("TextButton")
+			buyCoinBtn.Size = UDim2.new(0.21, -4, 0, 42)
+			buyCoinBtn.Position = UDim2.new(0.64, 0, 0.5, -21)
+			buyCoinBtn.BackgroundColor3 = if profile.RadCoins >= cls.CoinCost then PALETTE.Accent else PALETTE.Control
+			buyCoinBtn.Font = Enum.Font.GothamBlack
+			buyCoinBtn.TextColor3 = PALETTE.RadGreen
+			buyCoinBtn.Text = string.format("%d RAD", cls.CoinCost)
+			buyCoinBtn.ZIndex = 17
+			buyCoinBtn.Parent = row
+			makeCorner(buyCoinBtn, 8)
+			styleButton(buyCoinBtn, 13)
+
+			buyCoinBtn.MouseButton1Click:Connect(function()
+				playUiTick(1.3)
+				progressionRemote:FireServer("BuyOrEquipClass", { ClassId = classId })
+			end)
+
+			local buyRbxBtn = Instance.new("TextButton")
+			buyRbxBtn.Size = UDim2.new(0.15, -4, 0, 42)
+			buyRbxBtn.Position = UDim2.new(0.85, 4, 0.5, -21)
+			buyRbxBtn.BackgroundColor3 = PALETTE.Green
+			buyRbxBtn.Font = Enum.Font.GothamBlack
+			buyRbxBtn.TextColor3 = PALETTE.TextMain
+			buyRbxBtn.Text = string.format("R$ %d", cls.RobuxPrice)
+			buyRbxBtn.ZIndex = 17
+			buyRbxBtn.Parent = row
+			makeCorner(buyRbxBtn, 8)
+			styleButton(buyRbxBtn, 13)
+
+			buyRbxBtn.MouseButton1Click:Connect(function()
+				playUiTick(1.4)
+				progressionRemote:FireServer("PromptRobuxClass", { ClassId = classId })
+			end)
+		end
+	end
+end
+
+local function renderUpgradesPage()
+	local vId = getSelectedVehicleId()
+	local vCfg = Config.VEHICLE_TYPES[vId]
+	local vName = if vCfg then string.upper(vCfg.DisplayName) else vId
+	upgHeaderLbl.Text = string.format("MEJORAS PERMANENTES PARA: %s", vName)
+
+	for _, ch in ipairs(upgListFrame:GetChildren()) do
+		if ch:IsA("Frame") then
+			ch:Destroy()
+		end
+	end
+
+	local levels = getLevelsForVehicle(vId)
+	for _, trackId in ipairs(ProgressionConfig.UPGRADE_ORDER) do
+		local track = ProgressionConfig.VEHICLE_UPGRADES[trackId]
+		local curLv = (levels :: any)[trackId] :: number
+
+		local row = Instance.new("Frame")
+		row.Size = UDim2.new(1, 0, 0, 82)
+		row.BackgroundColor3 = PALETTE.Card
+		row.ZIndex = 16
+		row.Parent = upgListFrame
+		makeCorner(row, 10)
+		makeStroke(row, track.Color, 1.3, 0.5)
+		addPadding(row, 14, 10)
+
+		local title = Instance.new("TextLabel")
+		title.Size = UDim2.new(0.62, 0, 0, 22)
+		title.BackgroundTransparency = 1
+		title.Font = Enum.Font.GothamBlack
+		title.TextColor3 = track.Color
+		title.TextXAlignment = Enum.TextXAlignment.Left
+		title.TextScaled = true
+		title.Text = string.format("%s  (Nivel %d / %d)  •  %s", track.Name, curLv, track.MaxLevel, track.BonusPerLevelText)
+		title.ZIndex = 17
+		title.Parent = row
+		styleTextBounds(title, 11, 15)
+
+		local pipsRow = Instance.new("Frame")
+		pipsRow.Size = UDim2.new(0.60, 0, 0, 16)
+		pipsRow.Position = UDim2.new(0, 0, 0, 32)
+		pipsRow.BackgroundTransparency = 1
+		pipsRow.ZIndex = 17
+		pipsRow.Parent = row
+
+		for p = 1, track.MaxLevel do
+			local pip = Instance.new("Frame")
+			pip.Size = UDim2.new(0.18, 0, 1, 0)
+			pip.Position = UDim2.new((p - 1) * 0.20, 0, 0, 0)
+			pip.BackgroundColor3 = if p <= curLv then track.Color else PALETTE.Inset
+			pip.BorderSizePixel = 0
+			pip.ZIndex = 18
+			pip.Parent = pipsRow
+			makeCorner(pip, 4)
+		end
+
+		local upgBtn = Instance.new("TextButton")
+		upgBtn.Size = UDim2.new(0.32, 0, 0, 46)
+		upgBtn.Position = UDim2.new(0.68, 0, 0.5, -23)
+		upgBtn.Font = Enum.Font.GothamBlack
+		upgBtn.ZIndex = 17
+		upgBtn.Parent = row
+		makeCorner(upgBtn, 8)
+		styleButton(upgBtn, 14)
+
+		if curLv >= track.MaxLevel then
+			upgBtn.BackgroundColor3 = PALETTE.Green
+			upgBtn.TextColor3 = PALETTE.TextMain
+			upgBtn.Text = "NIVEL MÁXIMO"
+		else
+			local nextCost = track.Costs[curLv + 1] or 99
+			upgBtn.BackgroundColor3 = if profile.RadCoins >= nextCost then PALETTE.Accent else PALETTE.Control
+			upgBtn.TextColor3 = PALETTE.RadGreen
+			upgBtn.Text = string.format("MEJORAR (%d RAD)", nextCost)
+			upgBtn.MouseButton1Click:Connect(function()
+				playUiTick(1.45)
+				progressionRemote:FireServer("UpgradeVehicle", {
+					VehicleId = vId,
+					TrackId = trackId,
+				})
+			end)
+		end
+	end
+end
+
+local function highlightRouletteSelection(activeChallengeId: string?)
+	for _, entry in ipairs(rouletteCards) do
+		local isSel = (activeChallengeId ~= nil and entry.Id == activeChallengeId)
+		entry.Card.BackgroundColor3 = if isSel then Color3.fromRGB(42, 56, 32) else PALETTE.Card
+		entry.Stroke.Thickness = if isSel then 3.2 else 1.6
+		entry.Stroke.Transparency = if isSel then 0 else 0.55
+	end
+end
+
+local function refreshTopHudSummary()
+	coinValueLbl.Text = tostring(profile.RadCoins)
+	local vId = getSelectedVehicleId()
+	local vCfg = Config.VEHICLE_TYPES[vId]
+	quickVehBtn.Text = "Auto: " .. (if vCfg then vCfg.DisplayName else vId)
+
+	local cls = ProgressionConfig.PILOT_CLASSES[profile.EquippedClass]
+	quickClassBtn.Text = "Clase: " .. (if cls then string.split(cls.Name, " ")[1] else "Base")
+
+	local pending = ProgressionConfig.GetChallengeById(profile.PendingChallengeId)
+	if pending then
+		pendingChallengeBanner.Text = string.format("DESAFÍO ACTIVO: %s — %s (+%d Monedas Rad)", pending.Title, pending.Description, pending.RewardCoins)
+		pendingChallengeBanner.TextColor3 = PALETTE.RadGreen
+	else
+		pendingChallengeBanner.Text = "Camina hacia una BAHÍA (1-3) para jugar o gira la Ruleta de Desafíos"
+		pendingChallengeBanner.TextColor3 = PALETTE.TextSub
+	end
+
+	highlightRouletteSelection(profile.PendingChallengeId)
+end
+
+local function openStationModal(kind: "None" | "Vehicles" | "Classes" | "Upgrades" | "Roulette" | "Robux")
+	activeModal = kind
+	vehiclesPage.Visible = (kind == "Vehicles")
+	classesPage.Visible = (kind == "Classes")
+	upgradesPage.Visible = (kind == "Upgrades")
+	roulettePage.Visible = (kind == "Roulette")
+	robuxPage.Visible = (kind == "Robux")
+	modalBackdrop.Visible = (kind ~= "None")
+
+	if kind == "Vehicles" then
+		modalTitle.Text = "PODIO DE VEHÍCULOS 3D"
+		modalStroke.Color = PALETTE.Gold
+		refreshVehicleModalPreview()
+	elseif kind == "Classes" then
+		modalTitle.Text = "PUESTO DE CLASES DE PILOTO"
+		modalStroke.Color = PALETTE.Blue
+		renderClassesPage()
+	elseif kind == "Upgrades" then
+		modalTitle.Text = "TALLER MECÁNICO DE MEJORAS"
+		modalStroke.Color = PALETTE.Green
+		renderUpgradesPage()
+	elseif kind == "Roulette" then
+		modalTitle.Text = "RULETA RADIACTIVA DE DESAFÍOS"
+		modalStroke.Color = PALETTE.RadGreen
+		highlightRouletteSelection(profile.PendingChallengeId)
+	elseif kind == "Robux" then
+		modalTitle.Text = "SURTIDOR DE MONEDAS RADIACTIVAS"
+		modalStroke.Color = PALETTE.RadGreen
+	end
+end
+
+closeModalBtn.MouseButton1Click:Connect(function()
+	playUiTick(0.95)
+	openStationModal("None")
+end)
+confirmVehBtn.MouseButton1Click:Connect(function()
+	playUiTick(1.25)
+	openStationModal("None")
+end)
+
+quickVehBtn.MouseButton1Click:Connect(function()
+	playUiTick(1.2)
+	openStationModal("Vehicles")
+end)
+quickClassBtn.MouseButton1Click:Connect(function()
+	playUiTick(1.2)
+	openStationModal("Classes")
+end)
+quickUpgBtn.MouseButton1Click:Connect(function()
+	playUiTick(1.2)
+	openStationModal("Upgrades")
+end)
+quickRoulBtn.MouseButton1Click:Connect(function()
+	playUiTick(1.2)
+	openStationModal("Roulette")
+end)
+addCoinsBtn.MouseButton1Click:Connect(function()
+	playUiTick(1.3)
+	openStationModal("Robux")
+end)
+
 prevVehBtn.MouseButton1Click:Connect(function()
+	playUiTick(1.15)
 	selectedVehicleIdx = ((selectedVehicleIdx - 2) % #VEHICLE_IDS) + 1
-	refreshVehiclePreview()
-	lobbyActionRemote:FireServer("SetVehicle", { VehicleId = VEHICLE_IDS[selectedVehicleIdx] })
+	local vId = getSelectedVehicleId()
+	lobbyActionRemote:FireServer("SetVehicle", { VehicleId = vId })
+	refreshTopHudSummary()
+	refreshVehicleModalPreview()
+	refreshWorldTurntableCar()
 end)
 
 nextVehBtn.MouseButton1Click:Connect(function()
+	playUiTick(1.25)
 	selectedVehicleIdx = (selectedVehicleIdx % #VEHICLE_IDS) + 1
-	refreshVehiclePreview()
-	lobbyActionRemote:FireServer("SetVehicle", { VehicleId = VEHICLE_IDS[selectedVehicleIdx] })
+	local vId = getSelectedVehicleId()
+	lobbyActionRemote:FireServer("SetVehicle", { VehicleId = vId })
+	refreshTopHudSummary()
+	refreshVehicleModalPreview()
+	refreshWorldTurntableCar()
 end)
 
--- ==========================================
--- PANEL DERECHO (62%): 2 PESTAÑAS + SALA DE ESPERA
--- ==========================================
-local rightPanel = Instance.new("Frame")
-rightPanel.Name = "RoomsPanel"
-rightPanel.Size = UDim2.new(0.62, -18, 1, -76)
-rightPanel.Position = UDim2.new(0.38, 4, 0, 64)
-rightPanel.BackgroundColor3 = PALETTE.Panel
-rightPanel.Parent = mainCard
-makeCorner(rightPanel, 12)
-makeStroke(rightPanel, PALETTE.Border, 1.2, 0.5)
-
--- Vista 1: Browser con 2 pestañas claras (CREAR PARTIDA | SALAS ACTIVAS)
-local browserView = Instance.new("Frame")
-browserView.Size = UDim2.fromScale(1, 1)
-browserView.BackgroundTransparency = 1
-browserView.Parent = rightPanel
-
-local tabBar = Instance.new("Frame")
-tabBar.Size = UDim2.new(1, -24, 0, 38)
-tabBar.Position = UDim2.new(0, 12, 0, 12)
-tabBar.BackgroundColor3 = PALETTE.Inset
-tabBar.Parent = browserView
-makeCorner(tabBar, 8)
-addPadding(tabBar, 4, 4)
-
-local tabCreateBtn = Instance.new("TextButton")
-tabCreateBtn.Size = UDim2.new(0.5, -3, 1, 0)
-tabCreateBtn.BackgroundColor3 = PALETTE.Accent
-tabCreateBtn.Font = Enum.Font.GothamBlack
-tabCreateBtn.TextColor3 = PALETTE.TextMain
-tabCreateBtn.Text = I18n.T("CREATE_MATCH")
-tabCreateBtn.Parent = tabBar
-makeCorner(tabCreateBtn, 6)
-styleButton(tabCreateBtn, 13)
-
-local tabRoomsBtn = Instance.new("TextButton")
-tabRoomsBtn.Size = UDim2.new(0.5, -3, 1, 0)
-tabRoomsBtn.Position = UDim2.new(0.5, 3, 0, 0)
-tabRoomsBtn.BackgroundColor3 = PALETTE.Control
-tabRoomsBtn.Font = Enum.Font.GothamBlack
-tabRoomsBtn.TextColor3 = PALETTE.TextSub
-tabRoomsBtn.Text = I18n.T("ACTIVE_ROOMS") .. " (0)"
-tabRoomsBtn.Parent = tabBar
-makeCorner(tabRoomsBtn, 6)
-styleButton(tabRoomsBtn, 13)
-
--- Contenido Pestaña 1: CREAR PARTIDA (espacioso, numerado 1–4 con explicaciones)
-local createTabFrame = Instance.new("Frame")
-createTabFrame.Size = UDim2.new(1, -24, 1, -118)
-createTabFrame.Position = UDim2.new(0, 12, 0, 60)
-createTabFrame.BackgroundTransparency = 1
-createTabFrame.Parent = browserView
-
-local createStack = Instance.new("UIListLayout")
-createStack.Padding = UDim.new(0, 10)
-createStack.SortOrder = Enum.SortOrder.LayoutOrder
-createStack.Parent = createTabFrame
-
-local function makeSection(order: number, height: number, titleKey: string): (Frame, TextLabel)
-	local sec = Instance.new("Frame")
-	sec.Size = UDim2.new(1, 0, 0, height)
-	sec.BackgroundColor3 = PALETTE.Card
-	sec.LayoutOrder = order
-	sec.Parent = createTabFrame
-	makeCorner(sec, 8)
-	makeStroke(sec, PALETTE.Border, 1, 0.68)
-	addPadding(sec, 10, 8)
-
-	local lbl = Instance.new("TextLabel")
-	lbl.Size = UDim2.new(1, 0, 0, 16)
-	lbl.BackgroundTransparency = 1
-	lbl.Font = Enum.Font.GothamBlack
-	lbl.TextColor3 = PALETTE.Gold
-	lbl.TextXAlignment = Enum.TextXAlignment.Left
-	lbl.TextSize = 11
-	lbl.Text = I18n.T(titleKey)
-	lbl.Parent = sec
-	return sec, lbl
-end
-
--- Sección 1: Modo de Juego
-local secMode, lblMode = makeSection(1, 86, "LBL_MODE")
-local modeRow = Instance.new("Frame")
-modeRow.Size = UDim2.new(1, 0, 0, 32)
-modeRow.Position = UDim2.new(0, 0, 0, 20)
-modeRow.BackgroundTransparency = 1
-modeRow.Parent = secMode
-
-local modeBtns: { [string]: TextButton } = {}
-local modeStrokes: { [string]: UIStroke } = {}
-for i, mId in ipairs(MODE_ORDER) do
-	local btn = Instance.new("TextButton")
-	btn.Size = UDim2.new(0.32, 0, 1, 0)
-	btn.Position = UDim2.new((i - 1) * 0.34, 0, 0, 0)
-	btn.BackgroundColor3 = PALETTE.Control
-	btn.Font = Enum.Font.GothamBold
-	btn.TextColor3 = PALETTE.TextMain
-	btn.Text = getModeLabel(mId)
-	btn.Parent = modeRow
-	makeCorner(btn, 6)
-	modeStrokes[mId] = makeStroke(btn, PALETTE.Gold, 1.4, 1)
-	styleButton(btn, 12)
-	modeBtns[mId] = btn
-end
-
-local modeDescLbl = Instance.new("TextLabel")
-modeDescLbl.Size = UDim2.new(1, 0, 0, 18)
-modeDescLbl.Position = UDim2.new(0, 0, 0, 56)
-modeDescLbl.BackgroundTransparency = 1
-modeDescLbl.Font = Enum.Font.Gotham
-modeDescLbl.TextColor3 = PALETTE.TextSub
-modeDescLbl.TextXAlignment = Enum.TextXAlignment.Left
-modeDescLbl.TextScaled = true
-modeDescLbl.Text = I18n.T("MODE_DESC_FFA")
-modeDescLbl.Parent = secMode
-styleTextBounds(modeDescLbl, 9, 12)
-
--- Sección 2: Mapa / Arena
-local secArena, lblArena = makeSection(2, 86, "LBL_ARENA")
-local arenaSelector = Instance.new("Frame")
-arenaSelector.Size = UDim2.new(1, 0, 0, 32)
-arenaSelector.Position = UDim2.new(0, 0, 0, 20)
-arenaSelector.BackgroundColor3 = PALETTE.Inset
-arenaSelector.Parent = secArena
-makeCorner(arenaSelector, 6)
-
-local prevArenaBtn = Instance.new("TextButton")
-prevArenaBtn.Size = UDim2.new(0, 38, 1, 0)
-prevArenaBtn.BackgroundColor3 = PALETTE.Control
-prevArenaBtn.Font = Enum.Font.GothamBlack
-prevArenaBtn.TextColor3 = PALETTE.Gold
-prevArenaBtn.Text = "<"
-prevArenaBtn.Parent = arenaSelector
-makeCorner(prevArenaBtn, 6)
-styleButton(prevArenaBtn, 15)
-
-local arenaNameLbl = Instance.new("TextLabel")
-arenaNameLbl.Size = UDim2.new(1, -86, 1, 0)
-arenaNameLbl.Position = UDim2.new(0, 43, 0, 0)
-arenaNameLbl.BackgroundTransparency = 1
-arenaNameLbl.Font = Enum.Font.GothamBold
-arenaNameLbl.TextColor3 = PALETTE.TextMain
-arenaNameLbl.TextScaled = true
-arenaNameLbl.Text = ""
-arenaNameLbl.Parent = arenaSelector
-styleTextBounds(arenaNameLbl, 11, 14)
-
-local nextArenaBtn = Instance.new("TextButton")
-nextArenaBtn.Size = UDim2.new(0, 38, 1, 0)
-nextArenaBtn.Position = UDim2.new(1, -38, 0, 0)
-nextArenaBtn.BackgroundColor3 = PALETTE.Control
-nextArenaBtn.Font = Enum.Font.GothamBlack
-nextArenaBtn.TextColor3 = PALETTE.Gold
-nextArenaBtn.Text = ">"
-nextArenaBtn.Parent = arenaSelector
-makeCorner(nextArenaBtn, 6)
-styleButton(nextArenaBtn, 15)
-
-local arenaDescLbl = Instance.new("TextLabel")
-arenaDescLbl.Size = UDim2.new(1, 0, 0, 18)
-arenaDescLbl.Position = UDim2.new(0, 0, 0, 56)
-arenaDescLbl.BackgroundTransparency = 1
-arenaDescLbl.Font = Enum.Font.Gotham
-arenaDescLbl.TextColor3 = PALETTE.TextSub
-arenaDescLbl.TextXAlignment = Enum.TextXAlignment.Left
-arenaDescLbl.TextScaled = true
-arenaDescLbl.Text = ""
-arenaDescLbl.Parent = secArena
-styleTextBounds(arenaDescLbl, 9, 12)
-
--- Sección 3: Cantidad de Jugadores (2 - 6)
-local secCap, lblCap = makeSection(3, 68, "LBL_PLAYERS")
-local capRow = Instance.new("Frame")
-capRow.Size = UDim2.new(1, 0, 0, 32)
-capRow.Position = UDim2.new(0, 0, 0, 20)
-capRow.BackgroundTransparency = 1
-capRow.Parent = secCap
-
-local capBtns: { [number]: TextButton } = {}
-for n = 2, 6 do
-	local btn = Instance.new("TextButton")
-	btn.Size = UDim2.new(0.184, 0, 1, 0)
-	btn.Position = UDim2.new((n - 2) * 0.204, 0, 0, 0)
-	btn.BackgroundColor3 = PALETTE.Control
-	btn.Font = Enum.Font.GothamBlack
-	btn.TextColor3 = PALETTE.TextMain
-	btn.Text = tostring(n)
-	btn.Parent = capRow
-	makeCorner(btn, 6)
-	styleButton(btn, 14)
-	capBtns[n] = btn
-end
-
--- Sección 4: Bots opcionales y Dificultad
-local secBots, lblBots = makeSection(4, 68, "LBL_BOTS")
-local botsRow = Instance.new("Frame")
-botsRow.Size = UDim2.new(1, 0, 0, 32)
-botsRow.Position = UDim2.new(0, 0, 0, 20)
-botsRow.BackgroundTransparency = 1
-botsRow.Parent = secBots
-
-local botsToggleBtn = Instance.new("TextButton")
-botsToggleBtn.Size = UDim2.new(0.28, 0, 1, 0)
-botsToggleBtn.BackgroundColor3 = PALETTE.Green
-botsToggleBtn.Font = Enum.Font.GothamBlack
-botsToggleBtn.TextColor3 = PALETTE.TextMain
-botsToggleBtn.Text = I18n.T("BOTS_ON")
-botsToggleBtn.Parent = botsRow
-makeCorner(botsToggleBtn, 6)
-styleButton(botsToggleBtn, 12)
-
-local diffBtns: { [string]: TextButton } = {}
-for i, dId in ipairs(DIFF_ORDER) do
-	local btn = Instance.new("TextButton")
-	btn.Size = UDim2.new(0.21, 0, 1, 0)
-	btn.Position = UDim2.new(0.32 + (i - 1) * 0.23, 0, 0, 0)
-	btn.BackgroundColor3 = PALETTE.Control
-	btn.Font = Enum.Font.GothamBold
-	btn.TextColor3 = PALETTE.TextMain
-	btn.Text = getDiffLabel(dId)
-	btn.Parent = botsRow
-	makeCorner(btn, 6)
-	styleButton(btn, 12)
-	diffBtns[dId] = btn
-end
-
--- Botón principal CREAR SALA (fijo abajo en pestaña Crear)
-local createRoomBtn = Instance.new("TextButton")
-createRoomBtn.Size = UDim2.new(1, -24, 0, 44)
-createRoomBtn.Position = UDim2.new(0, 12, 1, -54)
-createRoomBtn.BackgroundColor3 = PALETTE.Accent
-createRoomBtn.Font = Enum.Font.GothamBlack
-createRoomBtn.TextColor3 = PALETTE.TextMain
-createRoomBtn.Text = I18n.T("CREATE_ROOM")
-createRoomBtn.Parent = browserView
-makeCorner(createRoomBtn, 8)
-makeStroke(createRoomBtn, PALETTE.Gold, 1.4, 0.45)
-styleButton(createRoomBtn, 16)
-
--- Contenido Pestaña 2: SALAS ACTIVAS
-local roomsTabFrame = Instance.new("ScrollingFrame")
-roomsTabFrame.Size = UDim2.new(1, -24, 1, -72)
-roomsTabFrame.Position = UDim2.new(0, 12, 0, 60)
-roomsTabFrame.BackgroundColor3 = PALETTE.Inset
-roomsTabFrame.BorderSizePixel = 0
-roomsTabFrame.ScrollBarThickness = 6
-roomsTabFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y
-roomsTabFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
-roomsTabFrame.Visible = false
-roomsTabFrame.Parent = browserView
-makeCorner(roomsTabFrame, 8)
-addPadding(roomsTabFrame, 10, 10)
-
-local roomsListLayout = Instance.new("UIListLayout")
-roomsListLayout.Padding = UDim.new(0, 8)
-roomsListLayout.Parent = roomsTabFrame
-
-local function updateTabsUI()
-	local isCreate = (activeTab == "Create")
-	createTabFrame.Visible = isCreate
-	createRoomBtn.Visible = isCreate
-	roomsTabFrame.Visible = not isCreate
-	tabCreateBtn.BackgroundColor3 = if isCreate then PALETTE.Accent else PALETTE.Control
-	tabCreateBtn.TextColor3 = if isCreate then PALETTE.TextMain else PALETTE.TextSub
-	tabRoomsBtn.BackgroundColor3 = if not isCreate then PALETTE.Blue else PALETTE.Control
-	tabRoomsBtn.TextColor3 = if not isCreate then PALETTE.TextMain else PALETTE.TextSub
-end
-
-tabCreateBtn.MouseButton1Click:Connect(function()
-	activeTab = "Create"
-	updateTabsUI()
-end)
-
-tabRoomsBtn.MouseButton1Click:Connect(function()
-	activeTab = "Rooms"
-	updateTabsUI()
-end)
-
-local function refreshDraftControls()
-	for mId, btn in pairs(modeBtns) do
-		local selected = (mId == draftMode)
-		btn.BackgroundColor3 = if selected then PALETTE.Accent else PALETTE.Control
-		btn.TextColor3 = if selected then PALETTE.TextMain else PALETTE.TextSub
-		modeStrokes[mId].Transparency = if selected then 0.15 else 1
+-- Conectar los ProximityPrompts físicos de las 5 estaciones de Ruta 66
+ProximityPromptService.PromptTriggered:Connect(function(prompt: ProximityPrompt, triggerPlayer: Player)
+	if triggerPlayer ~= player or phaseVal.Value ~= "Lobby" then
+		return
 	end
-	modeDescLbl.Text = I18n.T("MODE_DESC_" .. draftMode)
-
-	local arenaId = ARENA_IDS[draftArenaIdx]
-	local aCfg = Config.ARENAS[arenaId]
-	arenaNameLbl.Text = if aCfg
-		then string.format("%s — %s  (%d/%d)", aCfg.DisplayName, aCfg.Location, draftArenaIdx, #ARENA_IDS)
-		else arenaId
-	arenaDescLbl.Text = I18n.T("ARENA_" .. arenaId)
-
-	for n, btn in pairs(capBtns) do
-		btn.BackgroundColor3 = if n == draftMaxPlayers then PALETTE.Blue else PALETTE.Control
-		btn.TextColor3 = if n == draftMaxPlayers then PALETTE.TextMain else PALETTE.TextSub
-	end
-
-	botsToggleBtn.Text = if draftFillBots then I18n.T("BOTS_ON") else I18n.T("BOTS_OFF")
-	botsToggleBtn.BackgroundColor3 = if draftFillBots then PALETTE.Green else PALETTE.Red
-	for dId, btn in pairs(diffBtns) do
-		local selected = (dId == draftDifficulty)
-		btn.BackgroundColor3 = if selected then PALETTE.Amber else PALETTE.Control
-		btn.TextColor3 = if selected then PALETTE.TextMain else PALETTE.TextSub
-		btn.TextTransparency = if draftFillBots then 0 else 0.55
-		btn.BackgroundTransparency = if draftFillBots then 0 else 0.45
-	end
-end
-
-for mId, btn in pairs(modeBtns) do
-	btn.MouseButton1Click:Connect(function()
-		draftMode = mId
-		refreshDraftControls()
-	end)
-end
-
-prevArenaBtn.MouseButton1Click:Connect(function()
-	draftArenaIdx = ((draftArenaIdx - 2) % #ARENA_IDS) + 1
-	refreshDraftControls()
-end)
-
-nextArenaBtn.MouseButton1Click:Connect(function()
-	draftArenaIdx = (draftArenaIdx % #ARENA_IDS) + 1
-	refreshDraftControls()
-end)
-
-for n, btn in pairs(capBtns) do
-	btn.MouseButton1Click:Connect(function()
-		draftMaxPlayers = n
-		refreshDraftControls()
-	end)
-end
-
-botsToggleBtn.MouseButton1Click:Connect(function()
-	draftFillBots = not draftFillBots
-	refreshDraftControls()
-end)
-
-for dId, btn in pairs(diffBtns) do
-	btn.MouseButton1Click:Connect(function()
-		draftDifficulty = dId
-		refreshDraftControls()
-	end)
-end
-
-createRoomBtn.MouseButton1Click:Connect(function()
-	lobbyActionRemote:FireServer("CreateRoom", {
-		Mode = draftMode,
-		ArenaId = ARENA_IDS[draftArenaIdx],
-		MaxPlayers = draftMaxPlayers,
-		FillBots = draftFillBots,
-		BotDifficulty = draftDifficulty,
-		VehicleId = VEHICLE_IDS[selectedVehicleIdx],
-	})
-end)
-
--- ==========================================
--- VISTA 2: SALA DE ESPERA (Chips etiquetados claros)
--- ==========================================
-local waitingView = Instance.new("Frame")
-waitingView.Size = UDim2.fromScale(1, 1)
-waitingView.BackgroundTransparency = 1
-waitingView.Visible = false
-waitingView.Parent = rightPanel
-
-local waitTitle = Instance.new("TextLabel")
-waitTitle.Size = UDim2.new(1, -24, 0, 26)
-waitTitle.Position = UDim2.new(0, 12, 0, 10)
-waitTitle.BackgroundTransparency = 1
-waitTitle.Font = Enum.Font.GothamBlack
-waitTitle.TextColor3 = PALETTE.Gold
-waitTitle.TextXAlignment = Enum.TextXAlignment.Left
-waitTitle.TextScaled = true
-waitTitle.Text = I18n.T("WAITING_ROOM")
-waitTitle.Parent = waitingView
-styleTextBounds(waitTitle, 13, 20)
-
-local hostHintLbl = Instance.new("TextLabel")
-hostHintLbl.Size = UDim2.new(1, -24, 0, 16)
-hostHintLbl.Position = UDim2.new(0, 12, 0, 36)
-hostHintLbl.BackgroundTransparency = 1
-hostHintLbl.Font = Enum.Font.Gotham
-hostHintLbl.TextColor3 = PALETTE.TextSub
-hostHintLbl.TextXAlignment = Enum.TextXAlignment.Left
-hostHintLbl.TextSize = 11
-hostHintLbl.Text = I18n.T("HOST_HINT")
-hostHintLbl.Parent = waitingView
-
--- Cuadrícula ordenada de 2 filas con chips etiquetados
-local configGrid = Instance.new("Frame")
-configGrid.Size = UDim2.new(1, -24, 0, 72)
-configGrid.Position = UDim2.new(0, 12, 0, 56)
-configGrid.BackgroundTransparency = 1
-configGrid.Parent = waitingView
-
-local function makeChip(pos: UDim2, size: UDim2, color: Color3): TextButton
-	local b = Instance.new("TextButton")
-	b.Position = pos
-	b.Size = size
-	b.BackgroundColor3 = color
-	b.Font = Enum.Font.GothamBold
-	b.TextColor3 = PALETTE.TextMain
-	b.Parent = configGrid
-	makeCorner(b, 6)
-	makeStroke(b, PALETTE.Border, 1, 0.55)
-	styleButton(b, 12)
-	return b
-end
-
-local hostModeBtn = makeChip(UDim2.new(0, 0, 0, 0), UDim2.new(0.49, 0, 0, 32), PALETTE.Control)
-local hostArenaBtn = makeChip(UDim2.new(0.51, 0, 0, 0), UDim2.new(0.49, 0, 0, 32), PALETTE.Control)
-local hostCapBtn = makeChip(UDim2.new(0, 0, 0, 38), UDim2.new(0.28, 0, 0, 32), Color3.fromRGB(36, 78, 138))
-local hostBotsBtn = makeChip(UDim2.new(0.30, 0, 0, 38), UDim2.new(0.32, 0, 0, 32), PALETTE.Green)
-local hostDiffBtn = makeChip(UDim2.new(0.64, 0, 0, 38), UDim2.new(0.36, 0, 0, 32), Color3.fromRGB(165, 118, 28))
-
-hostModeBtn.MouseButton1Click:Connect(function()
-	local room = getMyRoom()
-	if not room or room.HostUserId ~= player.UserId then return end
-	local idx = table.find(MODE_ORDER, room.Mode) or 1
-	lobbyActionRemote:FireServer("UpdateRoom", { Mode = MODE_ORDER[(idx % #MODE_ORDER) + 1] })
-end)
-
-hostArenaBtn.MouseButton1Click:Connect(function()
-	local room = getMyRoom()
-	if not room or room.HostUserId ~= player.UserId then return end
-	local idx = table.find(ARENA_IDS, room.ArenaId) or 1
-	lobbyActionRemote:FireServer("UpdateRoom", { ArenaId = ARENA_IDS[(idx % #ARENA_IDS) + 1] })
-end)
-
-hostCapBtn.MouseButton1Click:Connect(function()
-	local room = getMyRoom()
-	if not room or room.HostUserId ~= player.UserId then return end
-	local nextCap = room.MaxPlayers + 1
-	if nextCap > 6 then
-		nextCap = math.max(2, #room.Members)
-	end
-	lobbyActionRemote:FireServer("UpdateRoom", { MaxPlayers = nextCap })
-end)
-
-hostBotsBtn.MouseButton1Click:Connect(function()
-	local room = getMyRoom()
-	if not room or room.HostUserId ~= player.UserId then return end
-	lobbyActionRemote:FireServer("UpdateRoom", { FillBots = not room.FillBots })
-end)
-
-hostDiffBtn.MouseButton1Click:Connect(function()
-	local room = getMyRoom()
-	if not room or room.HostUserId ~= player.UserId then return end
-	local idx = table.find(DIFF_ORDER, room.BotDifficulty) or 2
-	lobbyActionRemote:FireServer("UpdateRoom", { BotDifficulty = DIFF_ORDER[(idx % #DIFF_ORDER) + 1] })
-end)
-
-local membersScroll = Instance.new("ScrollingFrame")
-membersScroll.Size = UDim2.new(1, -24, 1, -234)
-membersScroll.Position = UDim2.new(0, 12, 0, 136)
-membersScroll.BackgroundColor3 = PALETTE.Inset
-membersScroll.BorderSizePixel = 0
-membersScroll.ScrollBarThickness = 5
-membersScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-membersScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
-membersScroll.Parent = waitingView
-makeCorner(membersScroll, 8)
-addPadding(membersScroll, 8, 8)
-
-local membersLayout = Instance.new("UIListLayout")
-membersLayout.Padding = UDim.new(0, 6)
-membersLayout.Parent = membersScroll
-
-local teamRow = Instance.new("Frame")
-teamRow.Size = UDim2.new(1, -24, 0, 34)
-teamRow.Position = UDim2.new(0, 12, 1, -92)
-teamRow.BackgroundTransparency = 1
-teamRow.Visible = false
-teamRow.Parent = waitingView
-
-local joinVigBtn = Instance.new("TextButton")
-joinVigBtn.Size = UDim2.new(0.49, 0, 1, 0)
-joinVigBtn.BackgroundColor3 = Color3.fromRGB(28, 114, 214)
-joinVigBtn.Font = Enum.Font.GothamBlack
-joinVigBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-joinVigBtn.TextStrokeColor3 = Color3.fromRGB(10, 16, 28)
-joinVigBtn.TextStrokeTransparency = 0.6
-joinVigBtn.Text = string.upper(I18n.T("TEAM_Vigilantes"))
-joinVigBtn.Parent = teamRow
-makeCorner(joinVigBtn, 6)
-local vigStroke = makeStroke(joinVigBtn, Color3.fromRGB(255, 255, 255), 2, 1)
-styleButton(joinVigBtn, 13)
-
-local joinCoyBtn = Instance.new("TextButton")
-joinCoyBtn.Size = UDim2.new(0.49, 0, 1, 0)
-joinCoyBtn.Position = UDim2.new(0.51, 0, 0, 0)
-joinCoyBtn.BackgroundColor3 = Color3.fromRGB(218, 94, 28)
-joinCoyBtn.Font = Enum.Font.GothamBlack
-joinCoyBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-joinCoyBtn.TextStrokeColor3 = Color3.fromRGB(10, 16, 28)
-joinCoyBtn.TextStrokeTransparency = 0.6
-joinCoyBtn.Text = string.upper(I18n.T("TEAM_Coyotes"))
-joinCoyBtn.Parent = teamRow
-makeCorner(joinCoyBtn, 6)
-local coyStroke = makeStroke(joinCoyBtn, Color3.fromRGB(255, 255, 255), 2, 1)
-styleButton(joinCoyBtn, 13)
-
-joinVigBtn.MouseButton1Click:Connect(function()
-	lobbyActionRemote:FireServer("SetTeam", { Team = "Vigilantes" })
-end)
-
-joinCoyBtn.MouseButton1Click:Connect(function()
-	lobbyActionRemote:FireServer("SetTeam", { Team = "Coyotes" })
-end)
-
-local leaveBtn = Instance.new("TextButton")
-leaveBtn.Size = UDim2.new(0.28, 0, 0, 42)
-leaveBtn.Position = UDim2.new(0, 12, 1, -52)
-leaveBtn.BackgroundColor3 = PALETTE.Red
-leaveBtn.Font = Enum.Font.GothamBlack
-leaveBtn.TextColor3 = PALETTE.TextMain
-leaveBtn.Text = I18n.T("LEAVE_ROOM")
-leaveBtn.Parent = waitingView
-makeCorner(leaveBtn, 8)
-styleButton(leaveBtn, 14)
-
-local primaryActionBtn = Instance.new("TextButton")
-primaryActionBtn.Size = UDim2.new(0.68, -12, 0, 42)
-primaryActionBtn.Position = UDim2.new(0.32, 0, 1, -52)
-primaryActionBtn.BackgroundColor3 = PALETTE.Green
-primaryActionBtn.Font = Enum.Font.GothamBlack
-primaryActionBtn.TextColor3 = PALETTE.TextMain
-primaryActionBtn.Text = I18n.T("START_MATCH")
-primaryActionBtn.Parent = waitingView
-makeCorner(primaryActionBtn, 8)
-makeStroke(primaryActionBtn, Color3.fromRGB(255, 255, 255), 1.2, 0.7)
-styleButton(primaryActionBtn, 15)
-
-leaveBtn.MouseButton1Click:Connect(function()
-	lobbyActionRemote:FireServer("LeaveRoom")
-end)
-
-primaryActionBtn.MouseButton1Click:Connect(function()
-	local room = getMyRoom()
-	if not room then return end
-	if room.HostUserId == player.UserId then
-		lobbyActionRemote:FireServer("StartMatch")
-	else
-		lobbyActionRemote:FireServer("ToggleReady")
+	local pName = prompt.Name
+	if pName == "Prompt_VehicleSelect" then
+		playUiTick(1.25)
+		openStationModal("Vehicles")
+	elseif pName == "Prompt_Classes" then
+		playUiTick(1.25)
+		openStationModal("Classes")
+	elseif pName == "Prompt_Upgrades" then
+		playUiTick(1.25)
+		openStationModal("Upgrades")
+	elseif pName == "Prompt_Roulette" then
+		playUiTick(1.25)
+		openStationModal("Roulette")
+	elseif pName == "Prompt_RobuxShop" then
+		playUiTick(1.25)
+		openStationModal("Robux")
 	end
 end)
 
--- Overlay de cuenta regresiva
+-- Sincronización de perfil y animación de la Ruleta desde el servidor
+progressionRemote.OnClientEvent:Connect(function(eventType: string, data: any)
+	if eventType == "SyncProfile" and typeof(data) == "table" then
+		profile.RadCoins = tonumber(data.RadCoins) or profile.RadCoins
+		if typeof(data.UnlockedClasses) == "table" then
+			profile.UnlockedClasses = data.UnlockedClasses
+		end
+		if typeof(data.EquippedClass) == "string" then
+			profile.EquippedClass = data.EquippedClass
+		end
+		if typeof(data.VehicleUpgrades) == "table" then
+			profile.VehicleUpgrades = data.VehicleUpgrades
+		end
+		profile.PendingChallengeId = if typeof(data.PendingChallengeId) == "string" and data.PendingChallengeId ~= ""
+			then data.PendingChallengeId
+			else nil
+
+		refreshTopHudSummary()
+		if activeModal == "Classes" then
+			renderClassesPage()
+		elseif activeModal == "Upgrades" then
+			renderUpgradesPage()
+		elseif activeModal == "Vehicles" then
+			refreshVehicleModalPreview()
+		end
+	elseif eventType == "RouletteResult" and typeof(data) == "table" then
+		local targetIdx = tonumber(data.Index) or 1
+		local finalId = tostring(data.ChallengeId or "")
+		isSpinningRoulette = true
+		spinRouletteBtn.Text = "GIRANDO RULETA..."
+		task.spawn(function()
+			local totalSteps = 18 + targetIdx
+			for step = 1, totalSteps do
+				local curIdx = ((step - 1) % #rouletteCards) + 1
+				highlightRouletteSelection(rouletteCards[curIdx].Id)
+				playUiTick(1.1 + (curIdx * 0.12), 0.24)
+				local progress = step / totalSteps
+				task.wait(0.05 + progress * progress * 0.18)
+			end
+			highlightRouletteSelection(finalId)
+			playUiTick(1.95, 0.42)
+			isSpinningRoulette = false
+			spinRouletteBtn.Text = "VOLVER A GIRAR RULETA"
+			refreshTopHudSummary()
+		end)
+	end
+end)
+
+-- =========================================================================
+-- OVERLAY DE CUENTA REGRESIVA, TOASTS Y MODO ESPECTADOR
+-- =========================================================================
 local countdownOverlay = Instance.new("Frame")
 countdownOverlay.Size = UDim2.fromScale(1, 1)
 countdownOverlay.BackgroundColor3 = Color3.fromRGB(8, 10, 16)
 countdownOverlay.BackgroundTransparency = 0.25
 countdownOverlay.Visible = false
-countdownOverlay.ZIndex = 20
+countdownOverlay.ZIndex = 25
 countdownOverlay.Parent = lobbyGui
 
 local countdownLabel = Instance.new("TextLabel")
@@ -1039,39 +1411,44 @@ countdownLabel.BackgroundTransparency = 1
 countdownLabel.Font = Enum.Font.GothamBlack
 countdownLabel.TextColor3 = PALETTE.Gold
 countdownLabel.TextScaled = true
+countdownLabel.ZIndex = 26
 countdownLabel.Text = "3"
-countdownLabel.ZIndex = 21
 countdownLabel.Parent = countdownOverlay
 
--- Banner de notificaciones (toast)
 local toastLabel = Instance.new("TextLabel")
 toastLabel.Size = UDim2.new(0, 440, 0, 38)
-toastLabel.Position = UDim2.new(0.5, -220, 0.06, 0)
-toastLabel.BackgroundColor3 = Color3.fromRGB(165, 55, 35)
-toastLabel.BackgroundTransparency = 0.08
+toastLabel.AnchorPoint = Vector2.new(0.5, 0)
+toastLabel.Position = UDim2.new(0.5, 0, 0, 96)
+toastLabel.BackgroundColor3 = Color3.fromRGB(28, 38, 24)
+toastLabel.BackgroundTransparency = 0.06
 toastLabel.Font = Enum.Font.GothamBold
-toastLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+toastLabel.TextColor3 = PALETTE.RadGreen
 toastLabel.TextScaled = true
 toastLabel.Visible = false
-toastLabel.ZIndex = 30
-toastLabel.Parent = lobbyGui
+toastLabel.ZIndex = 35
+toastLabel.Parent = playerGui
+local toastGui = Instance.new("ScreenGui")
+toastGui.Name = "V8_ToastHUD"
+toastGui.ResetOnSpawn = false
+toastGui.DisplayOrder = 30
+toastGui.Parent = playerGui
+toastLabel.Parent = toastGui
 makeCorner(toastLabel, 8)
-addPadding(toastLabel, 10, 4)
-styleTextBounds(toastLabel, 11, 14)
+makeStroke(toastLabel, PALETTE.RadGreen, 1.4, 0.25)
+addPadding(toastLabel, 12, 4)
+styleTextBounds(toastLabel, 11, 15)
 
 matchNotificationRemote.OnClientEvent:Connect(function(msg: string)
 	toastLabel.Text = tostring(msg)
 	toastLabel.Visible = true
-	task.delay(3.5, function()
+	task.delay(3.6, function()
 		if toastLabel.Text == tostring(msg) then
 			toastLabel.Visible = false
 		end
 	end)
 end)
 
--- ==========================================
--- MODO ESPECTADOR (Último en Pie / Mid-match)
--- ==========================================
+-- Modo Espectador para Último en Pie
 local spectatorGui = Instance.new("ScreenGui")
 spectatorGui.Name = "V8_SpectatorHUD"
 spectatorGui.ResetOnSpawn = false
@@ -1145,26 +1522,27 @@ end
 specPrevBtn.MouseButton1Click:Connect(function()
 	spectateIndex -= 1
 end)
-
 specNextBtn.MouseButton1Click:Connect(function()
 	spectateIndex += 1
 end)
 
-UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
-	if gameProcessed or not spectatorGui.Enabled then
-		return
+-- =========================================================================
+-- SINCRONIZACIÓN DE BAHÍAS DE PARTIDA Y FASES
+-- =========================================================================
+local function countTeams(room: RoomData): (number, number)
+	local v = 0
+	local c = 0
+	for _, m in ipairs(room.Members) do
+		if m.Team == "Coyotes" then
+			c += 1
+		else
+			v += 1
+		end
 	end
-	if input.KeyCode == Enum.KeyCode.A or input.KeyCode == Enum.KeyCode.Left or input.KeyCode == Enum.KeyCode.ButtonL1 then
-		spectateIndex -= 1
-	elseif input.KeyCode == Enum.KeyCode.D or input.KeyCode == Enum.KeyCode.Right or input.KeyCode == Enum.KeyCode.ButtonR1 then
-		spectateIndex += 1
-	end
-end)
+	return v, c
+end
 
--- ==========================================
--- RENDERIZADO DE SALAS Y ESTADO
--- ==========================================
-local function renderRooms()
+local function renderBayDock()
 	local ok, decoded = pcall(function()
 		return HttpService:JSONDecode(activeRoomJsonVal.Value)
 	end)
@@ -1174,286 +1552,76 @@ local function renderRooms()
 		currentRooms = {}
 	end
 
-	tabRoomsBtn.Text = string.format("%s (%d)", I18n.T("ACTIVE_ROOMS"), #currentRooms)
-
 	local myRoom, myMember = getMyRoom()
-	if myRoom and myMember then
-		browserView.Visible = false
-		waitingView.Visible = true
+	if not myRoom or not myMember or phaseVal.Value ~= "Lobby" then
+		bayDock.Visible = false
+		return
+	end
 
-		local isHost = myRoom.HostUserId == player.UserId
-		local modeLabel = getModeLabel(myRoom.Mode)
-		local arrow = if isHost then "  >" else ""
+	bayDock.Visible = true
+	local isHost = (myRoom.HostUserId == player.UserId)
+	local arrow = if isHost then " >" else ""
+	local bayTitle = if myRoom.BayIndex then ("BAHÍA " .. tostring(myRoom.BayIndex)) else "SALA"
+	local secs = myRoom.AutoStartLeft or 14
+	local canStart = (#myRoom.Members >= 2) or (#myRoom.Members >= 1 and myRoom.FillBots)
+	local timerTxt = if canStart then string.format("Iniciando en %ds (Sal de la bahía para cancelar)", secs) else "Esperando otro jugador o activa Bots"
 
-		waitTitle.Text = string.format(I18n.T("ROOM_OF"), myRoom.HostName)
-		hostHintLbl.Visible = isHost
-		membersScroll.Position = UDim2.new(0, 12, 0, if isHost then 136 else 120)
-		membersScroll.Size = UDim2.new(1, -24, 1, if isHost then -234 else -218)
+	bayHeaderLbl.Text = string.format("%s  •  Host: %s (%d/%d)  •  %s", bayTitle, myRoom.HostName, #myRoom.Members, myRoom.MaxPlayers, timerTxt)
+	local aCfg = Config.ARENAS[myRoom.ArenaId]
+	local aName = if aCfg then aCfg.DisplayName else myRoom.ArenaId
 
-		hostModeBtn.Text = string.format("MODO: %s%s", modeLabel, arrow)
-		hostArenaBtn.Text = string.format("MAPA: %s%s", getArenaDisplayName(myRoom.ArenaId), arrow)
-		hostCapBtn.Text = string.format("CUPO: %d%s", myRoom.MaxPlayers, arrow)
-		hostBotsBtn.Text = (if myRoom.FillBots then I18n.T("BOTS_ON") else I18n.T("BOTS_OFF")) .. arrow
-		hostBotsBtn.BackgroundColor3 = if myRoom.FillBots then PALETTE.Green else PALETTE.Red
-		hostDiffBtn.Text = string.format("IA: %s%s", getDiffLabel(myRoom.BotDifficulty), arrow)
-		hostDiffBtn.BackgroundTransparency = if myRoom.FillBots then 0 else 0.5
-		hostDiffBtn.TextTransparency = if myRoom.FillBots then 0 else 0.45
+	bayModeBtn.Text = "MODO: " .. getModeLabel(myRoom.Mode) .. arrow
+	bayArenaBtn.Text = "MAPA: " .. aName .. arrow
+	bayCapBtn.Text = string.format("CUPO: %d%s", myRoom.MaxPlayers, arrow)
+	bayBotsBtn.Text = (if myRoom.FillBots then "Bots: SÍ" else "Bots: NO") .. arrow
+	bayBotsBtn.BackgroundColor3 = if myRoom.FillBots then PALETTE.Green else PALETTE.Red
+	bayDiffBtn.Text = "IA: " .. getDiffLabel(myRoom.BotDifficulty) .. arrow
 
-		hostModeBtn.Active = isHost
-		hostArenaBtn.Active = isHost
-		hostCapBtn.Active = isHost
-		hostBotsBtn.Active = isHost
-		hostDiffBtn.Active = isHost
+	local isTdm = (myRoom.Mode == "TeamDeathmatch")
+	bayVigBtn.Visible = isTdm
+	bayCoyBtn.Visible = isTdm
+	if isTdm then
+		local vigC, coyC = countTeams(myRoom)
+		local onCoy = (myMember.Team == "Coyotes")
+		bayVigBtn.Text = string.format("%sVIGILANTES (%d)", if not onCoy then "* " else "", vigC)
+		bayCoyBtn.Text = string.format("%sCOYOTES (%d)", if onCoy then "* " else "", coyC)
+		bayVigBtn.BackgroundColor3 = if not onCoy then Color3.fromRGB(28, 114, 214) else Color3.fromRGB(22, 68, 126)
+		bayCoyBtn.BackgroundColor3 = if onCoy then Color3.fromRGB(218, 94, 28) else Color3.fromRGB(128, 58, 22)
+	end
 
-		local isTdm = (myRoom.Mode == "TeamDeathmatch")
-		teamRow.Visible = isTdm
-		if isTdm then
-			local vigC, coyC = countRoomTeams(myRoom)
-			local onCoyotes = (myMember.Team == "Coyotes")
-			local vigTxt = string.format(I18n.T("JOIN_TEAM"), string.upper(I18n.T("TEAM_Vigilantes")), vigC)
-			local coyTxt = string.format(I18n.T("JOIN_TEAM"), string.upper(I18n.T("TEAM_Coyotes")), coyC)
-			joinVigBtn.Text = (if not onCoyotes then "* " else "") .. vigTxt
-			joinCoyBtn.Text = (if onCoyotes then "* " else "") .. coyTxt
-			joinVigBtn.BackgroundColor3 = if not onCoyotes then Color3.fromRGB(28, 114, 214) else Color3.fromRGB(24, 72, 132)
-			joinCoyBtn.BackgroundColor3 = if onCoyotes then Color3.fromRGB(218, 94, 28) else Color3.fromRGB(132, 60, 24)
-			vigStroke.Transparency = if not onCoyotes then 0.05 else 0.75
-			coyStroke.Transparency = if onCoyotes then 0.05 else 0.75
-		end
-
-		for _, child in ipairs(membersScroll:GetChildren()) do
-			if child:IsA("Frame") or child:IsA("TextLabel") then
-				child:Destroy()
-			end
-		end
-
-		for _, m in ipairs(myRoom.Members) do
-			local row = Instance.new("Frame")
-			row.Size = UDim2.new(1, 0, 0, 34)
-			row.BackgroundColor3 = PALETTE.Card
-			row.Parent = membersScroll
-			makeCorner(row, 6)
-
-			local badgeColor = PALETTE.Border
-			if isTdm and Config.TEAMS[m.Team] then
-				badgeColor = Config.TEAMS[m.Team].Color
-			end
-			local bar = Instance.new("Frame")
-			bar.Size = UDim2.new(0, 6, 1, -10)
-			bar.Position = UDim2.new(0, 5, 0, 5)
-			bar.BackgroundColor3 = badgeColor
-			bar.BorderSizePixel = 0
-			bar.Parent = row
-			makeCorner(bar, 3)
-
-			local nameLbl = Instance.new("TextLabel")
-			nameLbl.Size = UDim2.new(0.50, -16, 1, 0)
-			nameLbl.Position = UDim2.new(0, 18, 0, 0)
-			nameLbl.BackgroundTransparency = 1
-			nameLbl.Font = Enum.Font.GothamBold
-			nameLbl.TextColor3 = PALETTE.TextMain
-			nameLbl.TextXAlignment = Enum.TextXAlignment.Left
-			nameLbl.TextScaled = true
-			local tag = if m.UserId == myRoom.HostUserId then " [" .. I18n.T("HOST_TAG") .. "]" else ""
-			nameLbl.Text = m.Name .. tag
-			nameLbl.Parent = row
-			styleTextBounds(nameLbl, 10, 13)
-
-			local vehLbl = Instance.new("TextLabel")
-			vehLbl.Size = UDim2.new(0.28, 0, 1, 0)
-			vehLbl.Position = UDim2.new(0.51, 0, 0, 0)
-			vehLbl.BackgroundTransparency = 1
-			vehLbl.Font = Enum.Font.Gotham
-			vehLbl.TextColor3 = PALETTE.TextSub
-			vehLbl.TextScaled = true
-			local vc = Config.VEHICLE_TYPES[m.VehicleId]
-			vehLbl.Text = if vc then vc.DisplayName else m.VehicleId
-			vehLbl.Parent = row
-			styleTextBounds(vehLbl, 10, 12)
-
-			local rdyLbl = Instance.new("TextLabel")
-			rdyLbl.Size = UDim2.new(0.18, -8, 1, -10)
-			rdyLbl.Position = UDim2.new(0.81, 0, 0, 5)
-			rdyLbl.BackgroundColor3 = if m.Ready then PALETTE.Green else Color3.fromRGB(92, 68, 42)
-			rdyLbl.Font = Enum.Font.GothamBlack
-			rdyLbl.TextColor3 = PALETTE.TextMain
-			rdyLbl.TextScaled = true
-			rdyLbl.Text = if m.Ready then I18n.T("READY") else "..."
-			rdyLbl.Parent = row
-			makeCorner(rdyLbl, 4)
-			styleTextBounds(rdyLbl, 9, 11)
-		end
-
-		if myRoom.FillBots then
-			local botSlots = math.max(0, myRoom.MaxPlayers - #myRoom.Members)
-			for i = 1, botSlots do
-				local row = Instance.new("Frame")
-				row.Size = UDim2.new(1, 0, 0, 28)
-				row.BackgroundColor3 = PALETTE.Card
-				row.BackgroundTransparency = 0.45
-				row.Parent = membersScroll
-				makeCorner(row, 6)
-
-				local lbl = Instance.new("TextLabel")
-				lbl.Size = UDim2.new(1, -16, 1, 0)
-				lbl.Position = UDim2.new(0, 12, 0, 0)
-				lbl.BackgroundTransparency = 1
-				lbl.Font = Enum.Font.Gotham
-				lbl.TextColor3 = PALETTE.TextDim
-				lbl.TextXAlignment = Enum.TextXAlignment.Left
-				lbl.TextSize = 12
-				lbl.Text = string.format("%s #%d  •  %s", I18n.T("BOT_SLOT"), i, getDiffLabel(myRoom.BotDifficulty))
-				lbl.Parent = row
-			end
-		end
-
-		if isHost then
-			primaryActionBtn.Text = I18n.T("START_MATCH")
-			primaryActionBtn.BackgroundColor3 = PALETTE.Green
-		else
-			primaryActionBtn.Text = if myMember.Ready then I18n.T("NOT_READY") else I18n.T("READY")
-			primaryActionBtn.BackgroundColor3 = if myMember.Ready then PALETTE.Amber else PALETTE.Blue
-		end
+	if isHost then
+		bayStartBtn.Text = "INICIAR PARTIDA YA"
+		bayStartBtn.BackgroundColor3 = PALETTE.Green
 	else
-		browserView.Visible = true
-		waitingView.Visible = false
-		updateTabsUI()
-
-		for _, child in ipairs(roomsTabFrame:GetChildren()) do
-			if child:IsA("Frame") or child:IsA("TextLabel") or child:IsA("TextButton") then
-				child:Destroy()
-			end
-		end
-
-		if #currentRooms == 0 then
-			local empty = Instance.new("TextLabel")
-			empty.Size = UDim2.new(1, 0, 0, 72)
-			empty.BackgroundTransparency = 1
-			empty.Font = Enum.Font.GothamBold
-			empty.TextColor3 = PALETTE.TextSub
-			empty.TextSize = 14
-			empty.TextWrapped = true
-			empty.Text = I18n.T("NO_ROOMS")
-			empty.Parent = roomsTabFrame
-
-			local goCreate = Instance.new("TextButton")
-			goCreate.Size = UDim2.new(0, 210, 0, 38)
-			goCreate.BackgroundColor3 = PALETTE.Accent
-			goCreate.Font = Enum.Font.GothamBlack
-			goCreate.TextColor3 = PALETTE.TextMain
-			goCreate.Text = I18n.T("CREATE_MATCH")
-			goCreate.Parent = roomsTabFrame
-			makeCorner(goCreate, 8)
-			styleButton(goCreate, 13)
-			goCreate.MouseButton1Click:Connect(function()
-				activeTab = "Create"
-				updateTabsUI()
-			end)
-		else
-			for _, r in ipairs(currentRooms) do
-				local card = Instance.new("Frame")
-				card.Size = UDim2.new(1, 0, 0, 62)
-				card.BackgroundColor3 = PALETTE.Card
-				card.Parent = roomsTabFrame
-				makeCorner(card, 8)
-				makeStroke(card, PALETTE.Border, 1, 0.55)
-
-				local line1 = Instance.new("TextLabel")
-				line1.Size = UDim2.new(0.73, -12, 0, 24)
-				line1.Position = UDim2.new(0, 12, 0, 8)
-				line1.BackgroundTransparency = 1
-				line1.Font = Enum.Font.GothamBlack
-				line1.TextColor3 = PALETTE.TextMain
-				line1.TextXAlignment = Enum.TextXAlignment.Left
-				line1.TextScaled = true
-				line1.Text = string.format("%s  •  %s", string.format(I18n.T("ROOM_OF"), r.HostName), getModeLabel(r.Mode))
-				line1.Parent = card
-				styleTextBounds(line1, 11, 14)
-
-				local botTxt = if r.FillBots then ("Bots (" .. getDiffLabel(r.BotDifficulty) .. ")") else I18n.T("NO_BOTS_SHORT")
-				local line2 = Instance.new("TextLabel")
-				line2.Size = UDim2.new(0.73, -12, 0, 20)
-				line2.Position = UDim2.new(0, 12, 0, 34)
-				line2.BackgroundTransparency = 1
-				line2.Font = Enum.Font.Gotham
-				line2.TextColor3 = PALETTE.TextSub
-				line2.TextXAlignment = Enum.TextXAlignment.Left
-				line2.TextScaled = true
-				line2.Text = string.format("%s  •  %d/%d %s  •  %s", getArenaDisplayName(r.ArenaId), #r.Members, r.MaxPlayers, I18n.T("MAX_PLAYERS"), botTxt)
-				line2.Parent = card
-				styleTextBounds(line2, 10, 12)
-
-				local canJoin = (r.State == "Waiting" and #r.Members < r.MaxPlayers)
-				local joinBtn = Instance.new("TextButton")
-				joinBtn.Size = UDim2.new(0.24, -10, 0, 38)
-				joinBtn.Position = UDim2.new(0.76, 0, 0.5, -19)
-				joinBtn.BackgroundColor3 = if canJoin then PALETTE.Blue else PALETTE.Control
-				joinBtn.Font = Enum.Font.GothamBlack
-				joinBtn.TextColor3 = if canJoin then PALETTE.TextMain else PALETTE.TextDim
-				joinBtn.Text = if r.State == "InMatch" then I18n.T("IN_PROGRESS") else I18n.T("JOIN_ROOM")
-				joinBtn.Parent = card
-				makeCorner(joinBtn, 6)
-				styleButton(joinBtn, 13)
-
-				if canJoin then
-					joinBtn.MouseButton1Click:Connect(function()
-						lobbyActionRemote:FireServer("JoinRoom", { RoomId = r.Id })
-					end)
-				end
-			end
-		end
+		bayStartBtn.Text = if myMember.Ready then "* LISTO (Esperando arranque)" else "MARCAR LISTO"
+		bayStartBtn.BackgroundColor3 = if myMember.Ready then PALETTE.Blue else PALETTE.Amber
 	end
 end
-
-local function refreshAllLanguage()
-	langBtn.Text = string.upper(I18n.Lang)
-	titleLbl.Text = I18n.T("LOBBY_TITLE")
-	subtitleLbl.Text = I18n.T("LOBBY_SUBTITLE")
-	tabCreateBtn.Text = I18n.T("CREATE_MATCH")
-	lblMode.Text = I18n.T("LBL_MODE")
-	lblArena.Text = I18n.T("LBL_ARENA")
-	lblCap.Text = I18n.T("LBL_PLAYERS")
-	lblBots.Text = I18n.T("LBL_BOTS")
-	createRoomBtn.Text = I18n.T("CREATE_ROOM")
-	hostHintLbl.Text = I18n.T("HOST_HINT")
-	leaveBtn.Text = I18n.T("LEAVE_ROOM")
-	specPrevBtn.Text = I18n.T("PREV")
-	specNextBtn.Text = I18n.T("NEXT")
-	for mId, btn in pairs(modeBtns) do
-		btn.Text = getModeLabel(mId)
-	end
-	for dId, btn in pairs(diffBtns) do
-		btn.Text = getDiffLabel(dId)
-	end
-	for _, entry in ipairs(statLabels) do
-		entry.Label.Text = I18n.T(entry.Key)
-	end
-	refreshVehiclePreview()
-	refreshDraftControls()
-	renderRooms()
-end
-
-langBtn.MouseButton1Click:Connect(function()
-	I18n.Toggle()
-	refreshAllLanguage()
-end)
 
 local function updatePhaseUI()
 	local phase = phaseVal.Value
 	if phase == "Lobby" then
 		lobbyGui.Enabled = true
-		mainCard.Visible = true
+		hudBar.Visible = true
+		pendingChallengeBanner.Visible = true
 		countdownOverlay.Visible = false
 		spectatorGui.Enabled = false
-		renderRooms()
+		renderBayDock()
+		refreshWorldTurntableCar()
 	elseif phase == "Countdown" then
+		openStationModal("None")
 		lobbyGui.Enabled = true
-		mainCard.Visible = false
+		hudBar.Visible = false
+		pendingChallengeBanner.Visible = false
+		bayDock.Visible = false
 		countdownOverlay.Visible = true
 		countdownLabel.Text = string.format(I18n.T("COUNTDOWN_BAR"), timeLeftVal.Value)
 		spectatorGui.Enabled = false
 	else
+		openStationModal("None")
 		lobbyGui.Enabled = false
 		countdownOverlay.Visible = false
+		refreshWorldTurntableCar()
 	end
 end
 
@@ -1463,26 +1631,17 @@ timeLeftVal:GetPropertyChangedSignal("Value"):Connect(function()
 		countdownLabel.Text = string.format(I18n.T("COUNTDOWN_BAR"), timeLeftVal.Value)
 	end
 end)
-activeRoomJsonVal:GetPropertyChangedSignal("Value"):Connect(renderRooms)
+activeRoomJsonVal:GetPropertyChangedSignal("Value"):Connect(renderBayDock)
 
--- Inicialización
-refreshAllLanguage()
-updateTabsUI()
-updatePhaseUI()
-if VEHICLE_IDS[selectedVehicleIdx] then
-	lobbyActionRemote:FireServer("SetVehicle", { VehicleId = VEHICLE_IDS[selectedVehicleIdx] })
-end
-
--- Si se agregan o quitan modelos 3D en ReplicatedStorage/VehicleMeshes, actualizar el selector dinámicamente
 local function rebuildVehicleList()
-	local currentId = VEHICLE_IDS[selectedVehicleIdx]
+	local curId = VEHICLE_IDS[selectedVehicleIdx]
 	VEHICLE_IDS = VehicleFactory.GetAvailableVehicleIds()
-	local foundIdx = if currentId then table.find(VEHICLE_IDS, currentId) else nil
-	selectedVehicleIdx = foundIdx or 1
-	refreshVehiclePreview()
-	if VEHICLE_IDS[selectedVehicleIdx] then
-		lobbyActionRemote:FireServer("SetVehicle", { VehicleId = VEHICLE_IDS[selectedVehicleIdx] })
-	end
+	local idx = if curId then table.find(VEHICLE_IDS, curId) else nil
+	selectedVehicleIdx = idx or 1
+	local chosen = getSelectedVehicleId()
+	lobbyActionRemote:FireServer("SetVehicle", { VehicleId = chosen })
+	refreshTopHudSummary()
+	refreshWorldTurntableCar()
 end
 
 if vehicleMeshesFolder then
@@ -1490,12 +1649,30 @@ if vehicleMeshesFolder then
 	vehicleMeshesFolder.ChildRemoved:Connect(rebuildVehicleList)
 end
 
--- Rotación del podio 3D + Cámara del Modo Espectador
+-- Inicializar estado
+rebuildVehicleList()
+progressionRemote:FireServer("RequestProfile")
+updatePhaseUI()
+
+-- Bucle de animación: giro del auto en la plataforma física del Taller, preview modal y modo espectador
 RunService.RenderStepped:Connect(function(dt: number)
-	if lobbyGui.Enabled and previewCar and previewCar.PrimaryPart then
-		previewAngle += dt * 0.75
-		local camPos = previewCenter + Vector3.new(math.sin(previewAngle) * previewDist, previewDist * 0.30, math.cos(previewAngle) * previewDist)
-		vpCam.CFrame = CFrame.lookAt(camPos, previewCenter)
+	if phaseVal.Value == "Lobby" then
+		if not worldTurntableCar or not worldTurntableCar.Parent then
+			refreshWorldTurntableCar()
+		end
+		local lobbyFolder = Workspace:FindFirstChild("Route66Lobby")
+		local turntable = lobbyFolder and lobbyFolder:FindFirstChild("VehicleTurntable") :: BasePart?
+		if worldTurntableCar and turntable then
+			worldTurntableAngle += dt * 0.55
+			local targetCF = CFrame.new(turntable.Position + Vector3.new(0, worldTurntableOffsetY, 0)) * CFrame.Angles(0, worldTurntableAngle, 0)
+			worldTurntableCar:PivotTo(targetCF)
+		end
+
+		if activeModal == "Vehicles" and previewCar and previewCar.PrimaryPart then
+			previewAngle += dt * 0.75
+			local camPos = previewCenter + Vector3.new(math.sin(previewAngle) * previewDist, previewDist * 0.30, math.cos(previewAngle) * previewDist)
+			vpCam.CFrame = CFrame.lookAt(camPos, previewCenter)
+		end
 	end
 
 	-- Modo Espectador

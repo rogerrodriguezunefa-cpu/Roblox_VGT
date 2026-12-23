@@ -10,6 +10,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
 local I18n = require(Shared:WaitForChild("I18n"))
 local VehicleFactory = require(Shared:WaitForChild("VehicleFactory"))
+local ProgressionConfig = require(Shared:WaitForChild("ProgressionConfig"))
 local Remotes = ReplicatedStorage:WaitForChild("Remotes")
 local flipRemote = Remotes:WaitForChild("FlipVehicle") :: RemoteEvent
 local firePrimary = Remotes:WaitForChild("FirePrimary") :: RemoteEvent
@@ -448,6 +449,34 @@ matchLabel.TextScaled = isTouch
 matchLabel.TextSize = 16
 matchLabel.Text = "03:00  |  BAJAS: 0"
 matchLabel.Parent = topBar
+
+-- Píldora en vivo del Desafío de la Ruleta durante la partida
+local challengeHudFrame = Instance.new("Frame")
+challengeHudFrame.Name = "ActiveChallengeHUD"
+challengeHudFrame.Size = if isTouch then UDim2.new(0, 250, 0, 26) else UDim2.new(0, 420, 0, 28)
+challengeHudFrame.Position = if isTouch then UDim2.new(0.5, -125, 0, 8) else UDim2.new(0.5, -210, 0, 60)
+challengeHudFrame.BackgroundColor3 = Color3.fromRGB(18, 26, 16)
+challengeHudFrame.BackgroundTransparency = 0.14
+challengeHudFrame.Visible = false
+challengeHudFrame.Parent = matchGui
+Instance.new("UICorner", challengeHudFrame).CornerRadius = UDim.new(0, 7)
+local chHudStroke = Instance.new("UIStroke")
+chHudStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+chHudStroke.Color = Color3.fromRGB(185, 248, 48)
+chHudStroke.Thickness = 1.4
+chHudStroke.Parent = challengeHudFrame
+ProgressionConfig.CreateRadCoinIcon(challengeHudFrame, UDim2.new(0, 18, 0, 18), UDim2.new(0, 8, 0.5, 0), Vector2.new(0, 0.5))
+
+local challengeHudLabel = Instance.new("TextLabel")
+challengeHudLabel.Size = UDim2.new(1, -36, 1, 0)
+challengeHudLabel.Position = UDim2.new(0, 32, 0, 0)
+challengeHudLabel.BackgroundTransparency = 1
+challengeHudLabel.Font = Enum.Font.GothamBold
+challengeHudLabel.TextColor3 = Color3.fromRGB(195, 255, 55)
+challengeHudLabel.TextXAlignment = Enum.TextXAlignment.Left
+challengeHudLabel.TextScaled = true
+challengeHudLabel.Text = ""
+challengeHudLabel.Parent = challengeHudFrame
 
 local killFeedLabel = Instance.new("TextLabel")
 killFeedLabel.Name = "KillFeedLabel"
@@ -1179,7 +1208,26 @@ RunService.RenderStepped:Connect(function(dt: number)
 	arenaBtn.Visible = false
 	camResetBtn.Visible = inMatch
 	camResetBtn.Position = if isTouch then UDim2.new(0, 58, 0, 8) else UDim2.new(0, 80, 0, 14)
+	langBtn.Visible = (curPhase ~= "Lobby")
 	langBtn.Position = if isTouch then UDim2.new(0, 10, 0, 8) else UDim2.new(0, 16, 0, 14)
+	topBar.Visible = (curPhase ~= "Lobby")
+
+	-- Mostrar progreso del Desafío de la Ruleta en partida
+	local activeChId = (player:GetAttribute("ActiveChallengeId") :: string?) or ""
+	if inMatch and activeChId ~= "" then
+		local chDef = ProgressionConfig.GetChallengeById(activeChId)
+		local prog = (player:GetAttribute("ChallengeProgress") :: number?) or 0
+		local goal = (player:GetAttribute("ChallengeGoal") :: number?) or 1
+		local remSec = (player:GetAttribute("ChallengeTimeLeft") :: number?) or 0
+		if chDef and remSec > 0 then
+			challengeHudFrame.Visible = true
+			challengeHudLabel.Text = string.format("%s: %d/%d  •  %ds  (+%d RAD)", chDef.Title, prog, goal, remSec, chDef.RewardCoins)
+		else
+			challengeHudFrame.Visible = false
+		end
+	else
+		challengeHudFrame.Visible = false
+	end
 
 	if curPhase == "Lobby" then
 		matchLabel.Text = I18n.T("LOBBY_BAR")
@@ -1255,12 +1303,13 @@ RunService.RenderStepped:Connect(function(dt: number)
 	local wantsTurbo = UserInputService:IsKeyDown(Enum.KeyCode.LeftShift)
 		or UserInputService:IsGamepadButtonDown(Enum.UserInputType.Gamepad1, Enum.KeyCode.ButtonB)
 		or touchTurbo
+	local turboRegenMult = (activeCar:GetAttribute("TurboRegenMult") :: number?) or 1.0
 	local isTurbo = false
 	if wantsTurbo and math.abs(throttle) > 0.1 and turboEnergy > 1 then
 		isTurbo = true
 		turboEnergy = math.max(0, turboEnergy - Config.VEHICLE.TURBO_DRAIN * dt)
 	else
-		turboEnergy = math.min(Config.VEHICLE.TURBO_MAX, turboEnergy + Config.VEHICLE.TURBO_REGEN * dt)
+		turboEnergy = math.min(Config.VEHICLE.TURBO_MAX, turboEnergy + Config.VEHICLE.TURBO_REGEN * turboRegenMult * dt)
 	end
 	if (activeCar:GetAttribute("ClientTurbo") == true) ~= isTurbo then
 		activeCar:SetAttribute("ClientTurbo", isTurbo)
@@ -1302,7 +1351,11 @@ RunService.RenderStepped:Connect(function(dt: number)
 		chassis:ApplyImpulse(-chassis.CFrame.RightVector * lateralVel * chassis.AssemblyMass * gripStrength)
 	end
 
-	-- Empuje extra suave durante Turbo
+	-- Empuje extra suave durante Turbo + bonificación de mejora de Motor / Clase
+	local engineSpeedMult = (activeCar:GetAttribute("EngineSpeedMult") :: number?) or 1.0
+	if engineSpeedMult > 1.01 and math.abs(throttle) > 0.1 then
+		chassis:ApplyImpulse(chassis.CFrame.LookVector * throttle * ((engineSpeedMult - 1.0) * 11500) * dt)
+	end
 	if isTurbo and throttle > 0 then
 		chassis:ApplyImpulse(chassis.CFrame.LookVector * Config.VEHICLE.TURBO_FORCE * dt)
 	end
