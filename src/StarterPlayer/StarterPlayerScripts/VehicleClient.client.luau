@@ -1065,15 +1065,9 @@ UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: 
 	if gameProcessed then
 		return
 	end
-	if input.KeyCode == Enum.KeyCode.M or input.KeyCode == Enum.KeyCode.DPadLeft then
-		if phaseVal.Value == "EnPartida" and gameModeVal.Value ~= "FFA" and gameModeVal.Value ~= "LastCarStanding" then
-			garageFrame.Visible = not garageFrame.Visible
-			if garageFrame.Visible then
-				arenaFrame.Visible = false
-			end
-		end
-		return
-	elseif input.KeyCode == Enum.KeyCode.N or input.KeyCode == Enum.KeyCode.DPadRight then
+	if input.KeyCode == Enum.KeyCode.M or input.KeyCode == Enum.KeyCode.DPadLeft
+		or input.KeyCode == Enum.KeyCode.N or input.KeyCode == Enum.KeyCode.DPadRight
+	then
 		return
 	end
 	if not activeCar then
@@ -1178,13 +1172,14 @@ RunService.RenderStepped:Connect(function(dt: number)
 	local curPhase = phaseVal.Value
 	local curMode = gameModeVal.Value
 	local inMatch = (curPhase == "EnPartida")
-	local canSwapVehicleMidMatch = inMatch and curMode ~= "FFA" and curMode ~= "LastCarStanding"
-	garageBtn.Visible = canSwapVehicleMidMatch
-	if not canSwapVehicleMidMatch and garageFrame.Visible then
+	garageBtn.Visible = false
+	if garageFrame.Visible then
 		garageFrame.Visible = false
 	end
 	arenaBtn.Visible = false
 	camResetBtn.Visible = inMatch
+	camResetBtn.Position = if isTouch then UDim2.new(0, 58, 0, 8) else UDim2.new(0, 80, 0, 14)
+	langBtn.Position = if isTouch then UDim2.new(0, 10, 0, 8) else UDim2.new(0, 16, 0, 14)
 
 	if curPhase == "Lobby" then
 		matchLabel.Text = I18n.T("LOBBY_BAR")
@@ -1589,7 +1584,5 @@ end)
 
 returnToGarageRemote.OnClientEvent:Connect(function()
 	arenaFrame.Visible = false
-	if phaseVal.Value == "EnPartida" and gameModeVal.Value ~= "FFA" and gameModeVal.Value ~= "LastCarStanding" then
-		garageFrame.Visible = true
-	end
+	garageFrame.Visible = false
 end)

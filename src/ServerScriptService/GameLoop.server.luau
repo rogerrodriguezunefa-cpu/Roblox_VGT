@@ -422,7 +422,7 @@ local function spawnPlayerCar(player: Player, character: Model, spawnCFOverride:
 
 	local spawnCF = spawnCFOverride or getSafeRespawnCFrame(teamId)
 
-	local lockedId = if phaseVal.Value == "EnPartida" and gameModeVal.Value == "FFA"
+	local lockedId = if phaseVal.Value == "EnPartida"
 		then matchStartVehicle[player]
 		else nil
 	local selectedId = lockedId or playerSelectedVehicle[player] or "Rattler"
@@ -460,9 +460,6 @@ local function spawnPlayerCar(player: Player, character: Model, spawnCFOverride:
 			local respawnDelay = Config.COMBAT.RESPAWN_DELAY or 3.5
 			task.delay(respawnDelay, function()
 				if player.Parent and playerCars[player] == car and phaseVal.Value == "EnPartida" and myMatchId == matchIdCounter then
-					if gameModeVal.Value ~= "FFA" and gameModeVal.Value ~= "LastCarStanding" then
-						returnToGarageRemote:FireClient(player)
-					end
 					player:LoadCharacter()
 				end
 			end)
@@ -956,7 +953,7 @@ flipRemote.OnServerEvent:Connect(function(player: Player)
 end)
 
 selectVehicleRemote.OnServerEvent:Connect(function(player: Player, vehicleId: string)
-	if phaseVal.Value == "EnPartida" and (gameModeVal.Value == "FFA" or gameModeVal.Value == "LastCarStanding") then
+	if phaseVal.Value ~= "Lobby" then
 		return
 	end
 	local cleanId = sanitizeVehicle(vehicleId)
@@ -966,12 +963,6 @@ selectVehicleRemote.OnServerEvent:Connect(function(player: Player, vehicleId: st
 	if room and member then
 		member.VehicleId = cleanId
 		broadcastRooms()
-	end
-
-	if phaseVal.Value == "EnPartida" and gameModeVal.Value ~= "LastCarStanding" then
-		if player.Character and not player:GetAttribute("Eliminated") then
-			spawnPlayerCar(player, player.Character)
-		end
 	end
 end)
 
