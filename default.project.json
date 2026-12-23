@@ -7,6 +7,10 @@
       "Shared": {
         "$path": "src/ReplicatedStorage/Shared"
       },
+      "Remotes": {
+        "$className": "Folder",
+        "$ignoreUnknownInstances": true
+      },
       "WeaponConfig": {
         "$path": "src/ReplicatedStorage/WeaponConfig.luau"
       },

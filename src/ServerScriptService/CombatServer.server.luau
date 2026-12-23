@@ -18,37 +18,25 @@ local damageBindable = Instance.new("BindableEvent")
 damageBindable.Name = "DamageVehicleEvent"
 damageBindable.Parent = ServerScriptService
 
-local firePrimary = Instance.new("RemoteEvent")
-firePrimary.Name = "FirePrimary"
-firePrimary.Parent = Remotes
+local function getOrCreateRemote(name: string): RemoteEvent
+	local existing = Remotes:FindFirstChild(name)
+	if existing and existing:IsA("RemoteEvent") then
+		return existing
+	end
+	local ev = Instance.new("RemoteEvent")
+	ev.Name = name
+	ev.Parent = Remotes
+	return ev
+end
 
-local fireSpecial = Instance.new("RemoteEvent")
-fireSpecial.Name = "FireSpecial"
-fireSpecial.Parent = Remotes
-
-local fireExclusiveSpecial = Instance.new("RemoteEvent")
-fireExclusiveSpecial.Name = "FireExclusiveSpecial"
-fireExclusiveSpecial.Parent = Remotes
-
-local fireWeapon = Instance.new("RemoteEvent")
-fireWeapon.Name = "FireWeapon"
-fireWeapon.Parent = Remotes
-
-local weaponVFX = Instance.new("RemoteEvent")
-weaponVFX.Name = "WeaponVFX"
-weaponVFX.Parent = Remotes
-
-local selectWeaponSlot = Instance.new("RemoteEvent")
-selectWeaponSlot.Name = "SelectWeaponSlot"
-selectWeaponSlot.Parent = Remotes
-
-local bulletEffect = Instance.new("RemoteEvent")
-bulletEffect.Name = "BulletEffect"
-bulletEffect.Parent = Remotes
-
-local killFeed = Instance.new("RemoteEvent")
-killFeed.Name = "KillFeed"
-killFeed.Parent = Remotes
+local firePrimary = getOrCreateRemote("FirePrimary")
+local fireSpecial = getOrCreateRemote("FireSpecial")
+local fireExclusiveSpecial = getOrCreateRemote("FireExclusiveSpecial")
+local fireWeapon = getOrCreateRemote("FireWeapon")
+local weaponVFX = getOrCreateRemote("WeaponVFX")
+local selectWeaponSlot = getOrCreateRemote("SelectWeaponSlot")
+local bulletEffect = getOrCreateRemote("BulletEffect")
+local killFeed = getOrCreateRemote("KillFeed")
 
 local lastFireTime: { [Player]: number } = {}
 local lastSpecialTime: { [Player]: number } = {}

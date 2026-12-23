@@ -14,39 +14,41 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
 local VehicleFactory = require(Shared:WaitForChild("VehicleFactory"))
 
--- Carpeta de eventos remotos (crear antes de requerir otros módulos para evitar bloqueos)
-local remotes = Instance.new("Folder")
-remotes.Name = "Remotes"
-remotes.Parent = ReplicatedStorage
+-- Carpeta única de eventos remotos (reutilizar si otro módulo como AudioBus ya la creó)
+local remotes = ReplicatedStorage:FindFirstChild("Remotes") :: Folder?
+if not remotes then
+	local f = Instance.new("Folder")
+	f.Name = "Remotes"
+	f.Parent = ReplicatedStorage
+	remotes = f
+end
 
-local flipRemote = Instance.new("RemoteEvent")
-flipRemote.Name = "FlipVehicle"
-flipRemote.Parent = remotes
+local function getOrCreateRemote(name: string): RemoteEvent
+	local existing = (remotes :: Folder):FindFirstChild(name)
+	if existing and existing:IsA("RemoteEvent") then
+		return existing
+	end
+	local ev = Instance.new("RemoteEvent")
+	ev.Name = name
+	ev.Parent = remotes
+	return ev
+end
 
-local selectVehicleRemote = Instance.new("RemoteEvent")
-selectVehicleRemote.Name = "SelectVehicle"
-selectVehicleRemote.Parent = remotes
+local flipRemote = getOrCreateRemote("FlipVehicle")
+local selectVehicleRemote = getOrCreateRemote("SelectVehicle")
+local selectArenaRemote = getOrCreateRemote("SelectArena")
+local returnToGarageRemote = getOrCreateRemote("ReturnToGarage")
+local lobbyActionRemote = getOrCreateRemote("LobbyAction")
+local matchNotificationRemote = getOrCreateRemote("MatchNotification")
 
-local selectArenaRemote = Instance.new("RemoteEvent")
-selectArenaRemote.Name = "SelectArena"
-selectArenaRemote.Parent = remotes
-
-local returnToGarageRemote = Instance.new("RemoteEvent")
-returnToGarageRemote.Name = "ReturnToGarage"
-returnToGarageRemote.Parent = remotes
-
-local lobbyActionRemote = Instance.new("RemoteEvent")
-lobbyActionRemote.Name = "LobbyAction"
-lobbyActionRemote.Parent = remotes
-
-local matchNotificationRemote = Instance.new("RemoteEvent")
-matchNotificationRemote.Name = "MatchNotification"
-matchNotificationRemote.Parent = remotes
-
--- Estado de la partida replicado a los clientes
-local matchState = Instance.new("Folder")
-matchState.Name = "MatchState"
-matchState.Parent = ReplicatedStorage
+-- Estado único de la partida replicado a los clientes
+local matchState = ReplicatedStorage:FindFirstChild("MatchState") :: Folder?
+if not matchState then
+	local ms = Instance.new("Folder")
+	ms.Name = "MatchState"
+	ms.Parent = ReplicatedStorage
+	matchState = ms
+end
 
 local phaseVal = Instance.new("StringValue")
 phaseVal.Name = "Phase"
