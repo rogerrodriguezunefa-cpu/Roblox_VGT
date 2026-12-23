@@ -6,6 +6,30 @@ local MeshVehicleAdapter = require(script.Parent:WaitForChild("MeshVehicleAdapte
 
 local VehicleFactory = {}
 
+function VehicleFactory.Has3DModel(vehicleType: string): boolean
+	return MeshVehicleAdapter.HasMeshTemplate(vehicleType)
+end
+
+-- Devuelve únicamente los vehículos que ya tienen modelo 3D importado en ReplicatedStorage/VehicleMeshes
+-- (con respaldo al catálogo habilitado solo si la carpeta VehicleMeshes estuviera completamente vacía).
+function VehicleFactory.GetAvailableVehicleIds(): { string }
+	local withMesh: { string } = {}
+	local allEnabled: { string } = {}
+	for _, id in ipairs(Config.VEHICLE_ORDER) do
+		local cfg = Config.VEHICLE_TYPES[id]
+		if cfg and cfg.Enabled then
+			table.insert(allEnabled, id)
+			if MeshVehicleAdapter.HasMeshTemplate(id) then
+				table.insert(withMesh, id)
+			end
+		end
+	end
+	if #withMesh > 0 then
+		return withMesh
+	end
+	return allEnabled
+end
+
 local function weldParts(partA: BasePart, partB: BasePart)
 	local weld = Instance.new("WeldConstraint")
 	weld.Part0 = partA

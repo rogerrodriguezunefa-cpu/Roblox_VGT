@@ -28,14 +28,11 @@ local phaseVal = matchState:WaitForChild("Phase") :: StringValue
 local timeLeftVal = matchState:WaitForChild("TimeLeft") :: IntValue
 local activeRoomJsonVal = matchState:WaitForChild("ActiveRoomJson") :: StringValue
 
--- Listas ordenadas de vehículos y arenas
-local VEHICLE_IDS: { string } = {}
-for id, cfg in pairs(Config.VEHICLE_TYPES) do
-	if cfg.Enabled then
-		table.insert(VEHICLE_IDS, id)
-	end
-end
-table.sort(VEHICLE_IDS)
+-- Esperar brevemente la carpeta VehicleMeshes para filtrar solo vehículos con modelo 3D importado
+local vehicleMeshesFolder = ReplicatedStorage:WaitForChild("VehicleMeshes", 3)
+
+-- Listas ordenadas de vehículos (solo con modelo 3D disponible) y arenas
+local VEHICLE_IDS: { string } = VehicleFactory.GetAvailableVehicleIds()
 
 local ARENA_IDS: { string } = {}
 for id in pairs(Config.ARENAS) do
@@ -1472,6 +1469,26 @@ activeRoomJsonVal:GetPropertyChangedSignal("Value"):Connect(renderRooms)
 refreshAllLanguage()
 updateTabsUI()
 updatePhaseUI()
+if VEHICLE_IDS[selectedVehicleIdx] then
+	lobbyActionRemote:FireServer("SetVehicle", { VehicleId = VEHICLE_IDS[selectedVehicleIdx] })
+end
+
+-- Si se agregan o quitan modelos 3D en ReplicatedStorage/VehicleMeshes, actualizar el selector dinámicamente
+local function rebuildVehicleList()
+	local currentId = VEHICLE_IDS[selectedVehicleIdx]
+	VEHICLE_IDS = VehicleFactory.GetAvailableVehicleIds()
+	local foundIdx = if currentId then table.find(VEHICLE_IDS, currentId) else nil
+	selectedVehicleIdx = foundIdx or 1
+	refreshVehiclePreview()
+	if VEHICLE_IDS[selectedVehicleIdx] then
+		lobbyActionRemote:FireServer("SetVehicle", { VehicleId = VEHICLE_IDS[selectedVehicleIdx] })
+	end
+end
+
+if vehicleMeshesFolder then
+	vehicleMeshesFolder.ChildAdded:Connect(rebuildVehicleList)
+	vehicleMeshesFolder.ChildRemoved:Connect(rebuildVehicleList)
+end
 
 -- Rotación del podio 3D + Cámara del Modo Espectador
 RunService.RenderStepped:Connect(function(dt: number)

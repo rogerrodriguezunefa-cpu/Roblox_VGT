@@ -245,14 +245,17 @@ local function sanitizeDifficulty(diff: any): string
 	return "Medium"
 end
 
+local function getDefaultAvailableVehicle(): string
+	local available = VehicleFactory.GetAvailableVehicleIds()
+	return available[1] or "Rattler"
+end
+
 local function sanitizeVehicle(vehicleId: any): string
-	if typeof(vehicleId) == "string" then
-		local vCfg = Config.VEHICLE_TYPES[vehicleId]
-		if vCfg and vCfg.Enabled then
-			return vehicleId
-		end
+	local available = VehicleFactory.GetAvailableVehicleIds()
+	if typeof(vehicleId) == "string" and table.find(available, vehicleId) ~= nil then
+		return vehicleId
 	end
-	return "Rattler"
+	return available[1] or "Rattler"
 end
 
 local function sanitizeMaxPlayers(val: any): number
@@ -425,7 +428,7 @@ local function spawnPlayerCar(player: Player, character: Model, spawnCFOverride:
 	local lockedId = if phaseVal.Value == "EnPartida"
 		then matchStartVehicle[player]
 		else nil
-	local selectedId = lockedId or playerSelectedVehicle[player] or "Rattler"
+	local selectedId = sanitizeVehicle(lockedId or playerSelectedVehicle[player] or getDefaultAvailableVehicle())
 
 	local car = VehicleFactory.CreateCar({
 		Name = player.Name .. "_Car",
@@ -591,8 +594,9 @@ local function spawnBot(index: number, totalSlots: number, difficultyId: string,
 	end
 	local diffCfg = Config.BOT_DIFFICULTIES[difficultyId] or Config.BOT_DIFFICULTIES.Medium
 	local spawnCF = getSpawnCFrame(index, totalSlots, teamId)
+	local availableBotTypes = VehicleFactory.GetAvailableVehicleIds()
 	local driverName = BOT_DRIVERS[((index - 1) % #BOT_DRIVERS) + 1]
-	local vehicleType = BOT_TYPES[((index - 1) % #BOT_TYPES) + 1]
+	local vehicleType = availableBotTypes[((index - 1) % #availableBotTypes) + 1] or BOT_TYPES[((index - 1) % #BOT_TYPES) + 1]
 
 	local botCar = VehicleFactory.CreateCar({
 		Name = driverName .. " [" .. index .. "]",
@@ -1128,7 +1132,7 @@ lobbyActionRemote.OnServerEvent:Connect(function(player: Player, action: any, pa
 end)
 
 Players.PlayerAdded:Connect(function(player: Player)
-	playerSelectedVehicle[player] = "Rattler"
+	playerSelectedVehicle[player] = getDefaultAvailableVehicle()
 	player:SetAttribute("Eliminated", false)
 	player:SetAttribute("Team", "")
 

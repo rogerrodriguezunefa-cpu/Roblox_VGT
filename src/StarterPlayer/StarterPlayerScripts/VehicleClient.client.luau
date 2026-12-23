@@ -664,7 +664,7 @@ local function addStatBar(parent: Instance, yPos: number, labelKey: string, rati
 	fC.Parent = fill
 end
 
-for _, vId in ipairs(Config.VEHICLE_ORDER) do
+for _, vId in ipairs(VehicleFactory.GetAvailableVehicleIds()) do
 	local vCfg = Config.VEHICLE_TYPES[vId]
 	if not vCfg or not vCfg.Enabled then
 		continue
