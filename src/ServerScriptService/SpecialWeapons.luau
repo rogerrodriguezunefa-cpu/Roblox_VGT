@@ -169,42 +169,135 @@ handlers.Jefferson = function(ctx)
 	ctx.ExplodeAt(pos, 34, 45, ctx.ShooterCar, ctx.Player, 15000)
 end
 
--- 5. Van (Dave) - Invasion: Invoca platillos voladores que atacan con láser
+-- Helper para crear piezas 3D ligeras ancladas al Model (movidas en bloque con Model:PivotTo sin costo físico)
+local function addModelPart(
+	parentModel: Model,
+	root: BasePart,
+	name: string,
+	shape: Enum.PartType,
+	size: Vector3,
+	localCF: CFrame,
+	color: Color3,
+	material: Enum.Material,
+	transparency: number?
+): Part
+	local p = Instance.new("Part")
+	p.Name = name
+	p.Shape = shape
+	p.Size = size
+	p.Color = color
+	p.Material = material
+	p.Transparency = transparency or 0
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.CFrame = root.CFrame * localCF
+	p.Parent = parentModel
+	return p
+end
+
+local function buildMiniFlyingSaucer(initialPos: Vector3): (Model, BasePart)
+	local model = Instance.new("Model")
+	model.Name = "InvasionSaucer"
+
+	local root = Instance.new("Part")
+	root.Name = "Root"
+	root.Size = Vector3.new(1, 1, 1)
+	root.Transparency = 1
+	root.Anchored = true
+	root.CanCollide = false
+	root.CanQuery = false
+	root.CanTouch = false
+	root.CFrame = CFrame.new(initialPos)
+	root.Parent = model
+	model.PrimaryPart = root
+
+	-- Disco metálico principal y anillos escalonados de platillo clásico
+	local cylUp = CFrame.Angles(0, 0, math.rad(90))
+	addModelPart(model, root, "MainDisc", Enum.PartType.Cylinder, Vector3.new(0.68, 6.6, 6.6), cylUp, Color3.fromRGB(172, 182, 198), Enum.Material.Metal)
+	addModelPart(model, root, "OuterRim", Enum.PartType.Cylinder, Vector3.new(0.28, 7.1, 7.1), cylUp, Color3.fromRGB(115, 126, 142), Enum.Material.Metal)
+	addModelPart(model, root, "UpperCollar", Enum.PartType.Cylinder, Vector3.new(0.95, 4.3, 4.3), CFrame.new(0, 0.24, 0) * cylUp, Color3.fromRGB(84, 94, 110), Enum.Material.Metal)
+	addModelPart(model, root, "LowerDish", Enum.PartType.Cylinder, Vector3.new(0.85, 3.3, 3.3), CFrame.new(0, -0.34, 0) * cylUp, Color3.fromRGB(72, 80, 94), Enum.Material.Metal)
+
+	-- Núcleo inferior emisor de rayos láser
+	local core = addModelPart(model, root, "TractorCore", Enum.PartType.Ball, Vector3.new(1.7, 0.95, 1.7), CFrame.new(0, -0.62, 0), Color3.fromRGB(75, 255, 130), Enum.Material.Neon)
+	local light = Instance.new("PointLight")
+	light.Color = Color3.fromRGB(85, 255, 135)
+	light.Range = 14
+	light.Brightness = 1.8
+	light.Parent = core
+
+	-- Cúpula de cristal con mini piloto alienígena dentro
+	addModelPart(model, root, "AlienHead", Enum.PartType.Ball, Vector3.new(0.95, 1.15, 0.95), CFrame.new(0, 1.02, 0), Color3.fromRGB(105, 235, 85), Enum.Material.SmoothPlastic)
+	addModelPart(model, root, "AlienEyeL", Enum.PartType.Ball, Vector3.new(0.26, 0.36, 0.22), CFrame.new(-0.23, 1.10, -0.38), Color3.fromRGB(15, 18, 22), Enum.Material.SmoothPlastic)
+	addModelPart(model, root, "AlienEyeR", Enum.PartType.Ball, Vector3.new(0.26, 0.36, 0.22), CFrame.new(0.23, 1.10, -0.38), Color3.fromRGB(15, 18, 22), Enum.Material.SmoothPlastic)
+	addModelPart(model, root, "GlassDome", Enum.PartType.Ball, Vector3.new(2.95, 2.55, 2.95), CFrame.new(0, 0.72, 0), Color3.fromRGB(135, 245, 255), Enum.Material.Glass, 0.34)
+
+	-- Anillo de 6 luces perimetrales estilo OVNI
+	for idx = 0, 5 do
+		local ang = math.rad(idx * 60)
+		local rimColor = if idx % 2 == 0 then Color3.fromRGB(85, 255, 130) else Color3.fromRGB(65, 225, 255)
+		local lPos = CFrame.new(math.cos(ang) * 3.25, 0.05, math.sin(ang) * 3.25)
+		addModelPart(model, root, "RimLight" .. idx, Enum.PartType.Ball, Vector3.new(0.56, 0.44, 0.56), lPos, rimColor, Enum.Material.Neon)
+	end
+
+	model.Parent = Workspace
+	return model, core
+end
+
+-- 5. Van (Dave) - Invasion: Invoca mini platillos voladores 3D que orbitan la Van y atacan con láser
 handlers.Van = function(ctx)
 	local chassis = ctx.ShooterCar.PrimaryPart :: BasePart
 	AudioBus.Emit("Special_VanDeploy", chassis.Position)
-	for _, side in ipairs({ -7, 7 }) do
-		local ufo = Instance.new("Part")
-		ufo.Name = "InvasionUFO"
-		ufo.Shape = Enum.PartType.Cylinder
-		ufo.Size = Vector3.new(1.5, 6, 6)
-		ufo.Anchored = true
-		ufo.CanCollide = false
-		ufo.CanQuery = false
-		ufo.Material = Enum.Material.Neon
-		ufo.Color = Color3.fromRGB(85, 255, 130)
-		ufo.CFrame = CFrame.new(chassis.Position + Vector3.new(side, 12, 0)) * CFrame.Angles(0, 0, math.rad(90))
-		ufo.Parent = Workspace
 
-		task.spawn(function()
-			for _ = 1, 6 do
-				if not ufo.Parent or not ctx.ShooterCar.Parent then
-					break
+	for ufoIdx, side in ipairs({ -7.5, 7.5 }) do
+		local initPos = (chassis.CFrame * CFrame.new(side, 11, -1.5)).Position
+		local ufoModel, ufoCore = buildMiniFlyingSaucer(initPos)
+		local spawnedAt = os.clock()
+		local duration = 5.4
+		local lastLaserAt = spawnedAt + (ufoIdx - 1) * 0.25
+		local phaseOffset = (ufoIdx - 1) * math.pi
+		local conn: RBXScriptConnection
+
+		conn = RunService.Heartbeat:Connect(function()
+			local now = os.clock()
+			local elapsed = now - spawnedAt
+			if elapsed >= duration or not ufoModel.Parent or not ctx.ShooterCar.Parent or ctx.ShooterCar:GetAttribute("Destroyed") then
+				conn:Disconnect()
+				if ufoModel.Parent then
+					ufoModel:Destroy()
 				end
-				local c = ctx.ShooterCar.PrimaryPart
-				if c then
-					ufo.CFrame = CFrame.new(c.Position + Vector3.new(side, 12, 0)) * CFrame.Angles(0, 0, math.rad(90))
-					local target = ctx.FindNearestEnemy(ctx.ShooterCar, ufo.Position, c.CFrame.LookVector)
-					if target and target.PrimaryPart then
-						local dir = (target.PrimaryPart.Position - ufo.Position).Unit
-						AudioBus.Emit("Special_VanLaser", ufo.Position)
-						raycastBeam(ctx, ufo.Position, dir, 180, 10, Color3.fromRGB(85, 255, 130), 0.35, 0.14)
-					end
-				end
-				task.wait(0.85)
+				return
 			end
-			if ufo.Parent then
-				ufo:Destroy()
+
+			local c = ctx.ShooterCar.PrimaryPart
+			if not c then
+				return
+			end
+
+			-- Escolta fluida a 60 FPS con rotación propia, flotación e inclinación
+			local wobbleX = math.sin(now * 2.6 + phaseOffset) * 2.4
+			local bobY = math.sin(now * 4.2 + phaseOffset) * 0.85
+			local wobbleZ = math.cos(now * 2.2 + phaseOffset) * 2.2
+			local worldTarget = (c.CFrame * CFrame.new(side + wobbleX, 10.8 + bobY, -1.5 + wobbleZ)).Position
+			local bankX = math.sin(now * 3.1 + phaseOffset) * math.rad(10)
+			local bankZ = math.cos(now * 2.8 + phaseOffset) * math.rad(12)
+			local spinY = now * 4.8 * (if side > 0 then 1 else -1)
+
+			ufoModel:PivotTo(CFrame.new(worldTarget) * CFrame.Angles(bankX, spinY, bankZ))
+
+			if now - lastLaserAt >= 0.80 then
+				lastLaserAt = now
+				local muzzle = ufoCore.Position
+				local target = ctx.FindNearestEnemy(ctx.ShooterCar, muzzle, c.CFrame.LookVector)
+				if target and target.PrimaryPart then
+					local dir = (target.PrimaryPart.Position - muzzle).Unit
+					AudioBus.Emit("Special_VanLaser", muzzle)
+					raycastBeam(ctx, muzzle, dir, 185, 10, Color3.fromRGB(85, 255, 130), 0.36, 0.14)
+				end
 			end
 		end)
 	end
@@ -328,28 +421,135 @@ handlers.Leprechaun = function(ctx)
 	end)
 end
 
--- 10. StagPickup (Beezwax) - Gamma Swarm: Enjambre de abejas radiactivas teledirigidas
+local function buildGammaBeeModel(startPos: Vector3, lookDir: Vector3): (Model, BasePart, Part, Part)
+	local bee = Instance.new("Model")
+	bee.Name = "GammaBee"
+
+	local root = Instance.new("Part")
+	root.Name = "Root"
+	root.Size = Vector3.new(1, 1, 1)
+	root.Transparency = 1
+	root.Anchored = true
+	root.CanCollide = false
+	root.CanQuery = false
+	root.CanTouch = false
+	root.CFrame = CFrame.lookAt(startPos, startPos + lookDir)
+	root.Parent = bee
+	bee.PrimaryPart = root
+
+	local cylSpine = CFrame.Angles(0, math.rad(90), 0)
+	local beeYellow = Color3.fromRGB(255, 215, 28)
+	local beeGlow = Color3.fromRGB(195, 255, 45)
+	local beeBlack = Color3.fromRGB(22, 22, 28)
+
+	-- Cabeza, ojos compuestos radiactivos y antenas
+	addModelPart(bee, root, "Head", Enum.PartType.Ball, Vector3.new(1.02, 0.96, 0.92), CFrame.new(0, 0.04, -1.14), beeBlack, Enum.Material.SmoothPlastic)
+	addModelPart(bee, root, "EyeL", Enum.PartType.Ball, Vector3.new(0.34, 0.44, 0.34), CFrame.new(-0.36, 0.14, -1.40), beeGlow, Enum.Material.Neon)
+	addModelPart(bee, root, "EyeR", Enum.PartType.Ball, Vector3.new(0.34, 0.44, 0.34), CFrame.new(0.36, 0.14, -1.40), beeGlow, Enum.Material.Neon)
+	addModelPart(bee, root, "AntennaL", Enum.PartType.Block, Vector3.new(0.10, 0.62, 0.10), CFrame.new(-0.22, 0.62, -1.42) * CFrame.Angles(math.rad(-32), 0, math.rad(14)), beeBlack, Enum.Material.SmoothPlastic)
+	addModelPart(bee, root, "AntennaR", Enum.PartType.Block, Vector3.new(0.10, 0.62, 0.10), CFrame.new(0.22, 0.62, -1.42) * CFrame.Angles(math.rad(-32), 0, math.rad(-14)), beeBlack, Enum.Material.SmoothPlastic)
+
+	-- Tórax y abdomen con franjas amarillas y negras + franja central radiactiva
+	addModelPart(bee, root, "Stripe1", Enum.PartType.Cylinder, Vector3.new(0.42, 1.28, 1.28), CFrame.new(0, 0, -0.58) * cylSpine, beeYellow, Enum.Material.SmoothPlastic)
+	addModelPart(bee, root, "Stripe2", Enum.PartType.Cylinder, Vector3.new(0.38, 1.44, 1.44), CFrame.new(0, 0, -0.20) * cylSpine, beeBlack, Enum.Material.SmoothPlastic)
+	addModelPart(bee, root, "Stripe3Glow", Enum.PartType.Cylinder, Vector3.new(0.42, 1.48, 1.48), CFrame.new(0, 0, 0.20) * cylSpine, beeGlow, Enum.Material.Neon)
+	addModelPart(bee, root, "Stripe4", Enum.PartType.Cylinder, Vector3.new(0.36, 1.32, 1.32), CFrame.new(0, 0, 0.58) * cylSpine, beeBlack, Enum.Material.SmoothPlastic)
+	addModelPart(bee, root, "AbdomenTip", Enum.PartType.Ball, Vector3.new(1.06, 1.06, 1.12), CFrame.new(0, 0, 0.90), beeYellow, Enum.Material.SmoothPlastic)
+
+	-- Aguijón verde neón + estela radiactiva
+	local stinger = addModelPart(bee, root, "Stinger", Enum.PartType.Cylinder, Vector3.new(0.75, 0.24, 0.24), CFrame.new(0, -0.04, 1.54) * cylSpine, Color3.fromRGB(135, 255, 40), Enum.Material.Neon)
+	local a0 = Instance.new("Attachment")
+	a0.Position = Vector3.new(0, 0.22, 0)
+	a0.Parent = stinger
+	local a1 = Instance.new("Attachment")
+	a1.Position = Vector3.new(0, -0.22, 0)
+	a1.Parent = stinger
+	local trail = Instance.new("Trail")
+	trail.Attachment0 = a0
+	trail.Attachment1 = a1
+	trail.Lifetime = 0.28
+	trail.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.2),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	trail.Color = ColorSequence.new(Color3.fromRGB(175, 255, 50))
+	trail.Parent = stinger
+
+	-- Dos alas translúcidas animadas por CFrame (0 física desanclada)
+	local wingL = addModelPart(bee, root, "WingL", Enum.PartType.Block, Vector3.new(1.75, 0.08, 0.82), CFrame.new(-1.06, 0.72, -0.14), Color3.fromRGB(215, 250, 255), Enum.Material.Neon, 0.36)
+	local wingR = addModelPart(bee, root, "WingR", Enum.PartType.Block, Vector3.new(1.75, 0.08, 0.82), CFrame.new(1.06, 0.72, -0.14), Color3.fromRGB(215, 250, 255), Enum.Material.Neon, 0.36)
+
+	bee.Parent = Workspace
+	return bee, root, wingL, wingR
+end
+
+-- 10. StagPickup (Beezwax) - Gamma Swarm: Enjambre de abejas 3D radiactivas teledirigidas
 handlers.StagPickup = function(ctx)
 	local chassis = ctx.ShooterCar.PrimaryPart :: BasePart
 	local startPos = ctx.MuzzlePos
 	AudioBus.Emit("Special_StagPickup", startPos)
-	for i = 1, 5 do
-		local spread = (i - 3) * 0.2
-		local dir = (ctx.AimDir + chassis.CFrame.RightVector * spread + Vector3.new(0, 0.15, 0)).Unit
-		ctx.SpawnProjectile({
-			Name = "GammaBee",
-			Size = Vector3.new(0.9, 0.9, 1.4),
-			Color = Color3.fromRGB(195, 255, 45),
-			StartPos = startPos,
-			Velocity = dir * 105,
-			Lifetime = 5.0,
-			BlastRadius = 9,
-			Damage = 14,
-			HomingTurnRate = 6.5,
-			ShooterCar = ctx.ShooterCar,
-			Character = ctx.Character,
-			Attacker = ctx.Player,
-		})
+
+	for i = 1, 6 do
+		local spread = (i - 3.5) * 0.20
+		local initDir = (ctx.AimDir + chassis.CFrame.RightVector * spread + Vector3.new(0, 0.14 + (i % 2) * 0.08, 0)).Unit
+		local beeSpawnPos = startPos + chassis.CFrame.RightVector * ((i - 3.5) * 0.55) + Vector3.new(0, (i % 2) * 0.45, 0)
+		local beeModel, beeRoot, wingL, wingR = buildGammaBeeModel(beeSpawnPos, initDir)
+
+		local speed = 108
+		local vel = initDir * speed
+		local lifetime = 5.0
+		local turnRate = 7.0
+		local spawnedAt = os.clock()
+		local buzzSeed = i * 1.37
+		local conn: RBXScriptConnection
+
+		conn = RunService.Heartbeat:Connect(function(dt: number)
+			local now = os.clock()
+			if not beeModel.Parent or (now - spawnedAt) > lifetime then
+				conn:Disconnect()
+				if beeModel.Parent then
+					ctx.ExplodeAt(beeRoot.Position, 8, 13, ctx.ShooterCar, ctx.Player, 0)
+					beeModel:Destroy()
+				end
+				return
+			end
+
+			-- Persecución teledirigida con zig-zag orgánico de enjambre de abejas
+			local target = ctx.FindNearestEnemy(ctx.ShooterCar, beeRoot.Position, vel.Unit)
+			local weave = Vector3.new(
+				math.sin(now * 19 + buzzSeed) * 0.22,
+				math.cos(now * 23 + buzzSeed * 1.3) * 0.16,
+				math.cos(now * 17 + buzzSeed) * 0.22
+			)
+			if target and target.PrimaryPart then
+				local desired = ((target.PrimaryPart.Position + Vector3.new(0, 1.4, 0) - beeRoot.Position).Unit + weave).Unit
+				vel = vel.Unit:Lerp(desired, math.clamp(dt * turnRate, 0, 1)).Unit * speed
+			else
+				vel = (vel.Unit + weave * dt * 5).Unit * speed
+			end
+
+			local step = vel * dt
+			local rayParams = RaycastParams.new()
+			rayParams.FilterType = Enum.RaycastFilterType.Exclude
+			rayParams.FilterDescendantsInstances = { ctx.ShooterCar, ctx.Character, beeModel }
+
+			local hit = Workspace:Raycast(beeRoot.Position, step + vel.Unit * 1.6, rayParams)
+			if hit then
+				conn:Disconnect()
+				ctx.ExplodeAt(hit.Position, 9, 13, ctx.ShooterCar, ctx.Player, 1800)
+				beeModel:Destroy()
+				return
+			end
+
+			local nextPos = beeRoot.Position + step
+			local beeCF = CFrame.lookAt(nextPos, nextPos + vel)
+			beeModel:PivotTo(beeCF)
+
+			-- Aleteo articulado desde el lomo de la abeja
+			local flap = math.sin(now * 56 + buzzSeed) * math.rad(36)
+			wingL.CFrame = beeCF * CFrame.new(-0.24, 0.68, -0.14) * CFrame.Angles(0, math.rad(14), -flap) * CFrame.new(-0.82, 0, 0)
+			wingR.CFrame = beeCF * CFrame.new(0.24, 0.68, -0.14) * CFrame.Angles(0, math.rad(-14), flap) * CFrame.new(0.82, 0, 0)
+		end)
 	end
 end
 
