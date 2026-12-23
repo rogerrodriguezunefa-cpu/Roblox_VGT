@@ -350,6 +350,7 @@ local function makeTouchBtn(name: string, text: string, pos: UDim2, size: UDim2,
 	c.Parent = btn
 
 	local s = Instance.new("UIStroke")
+	s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	s.Color = Color3.fromRGB(255, 255, 255)
 	s.Transparency = 0.72
 	s.Thickness = 1.5
@@ -497,6 +498,7 @@ gbCorner.CornerRadius = UDim.new(0, 8)
 gbCorner.Parent = garageBtn
 
 local gbStroke = Instance.new("UIStroke")
+gbStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 gbStroke.Color = Color3.fromRGB(90, 110, 150)
 gbStroke.Transparency = 0.45
 gbStroke.Parent = garageBtn
@@ -517,6 +519,7 @@ abCorner.CornerRadius = UDim.new(0, 8)
 abCorner.Parent = arenaBtn
 
 local abStroke = Instance.new("UIStroke")
+abStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 abStroke.Color = Color3.fromRGB(90, 110, 150)
 abStroke.Transparency = 0.45
 abStroke.Parent = arenaBtn

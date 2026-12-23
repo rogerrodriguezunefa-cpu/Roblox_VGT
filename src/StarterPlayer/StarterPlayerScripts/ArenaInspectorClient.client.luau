@@ -50,6 +50,7 @@ end
 
 local function makeStroke(parent: Instance, color: Color3, thickness: number?)
 	local s = Instance.new("UIStroke")
+	s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	s.Color = color
 	s.Thickness = thickness or 1.4
 	s.Transparency = 0.35

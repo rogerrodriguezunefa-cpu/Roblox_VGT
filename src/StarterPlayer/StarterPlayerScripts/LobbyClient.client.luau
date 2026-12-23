@@ -116,6 +116,7 @@ end
 
 local function makeStroke(parent: Instance, color: Color3, thickness: number?, transparency: number?): UIStroke
 	local s = Instance.new("UIStroke")
+	s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	s.Color = color
 	s.Thickness = thickness or 1.4
 	s.Transparency = transparency or 0.4
@@ -955,26 +956,30 @@ teamRow.Parent = waitingView
 
 local joinVigBtn = Instance.new("TextButton")
 joinVigBtn.Size = UDim2.new(0.49, 0, 1, 0)
-joinVigBtn.BackgroundColor3 = Config.TEAMS.Vigilantes.Color
+joinVigBtn.BackgroundColor3 = Color3.fromRGB(28, 114, 214)
 joinVigBtn.Font = Enum.Font.GothamBlack
-joinVigBtn.TextColor3 = PALETTE.TextMain
+joinVigBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+joinVigBtn.TextStrokeColor3 = Color3.fromRGB(10, 16, 28)
+joinVigBtn.TextStrokeTransparency = 0.6
 joinVigBtn.Text = string.upper(I18n.T("TEAM_Vigilantes"))
 joinVigBtn.Parent = teamRow
 makeCorner(joinVigBtn, 6)
 local vigStroke = makeStroke(joinVigBtn, Color3.fromRGB(255, 255, 255), 2, 1)
-styleButton(joinVigBtn, 12)
+styleButton(joinVigBtn, 13)
 
 local joinCoyBtn = Instance.new("TextButton")
 joinCoyBtn.Size = UDim2.new(0.49, 0, 1, 0)
 joinCoyBtn.Position = UDim2.new(0.51, 0, 0, 0)
-joinCoyBtn.BackgroundColor3 = Config.TEAMS.Coyotes.Color
+joinCoyBtn.BackgroundColor3 = Color3.fromRGB(218, 94, 28)
 joinCoyBtn.Font = Enum.Font.GothamBlack
-joinCoyBtn.TextColor3 = PALETTE.TextMain
+joinCoyBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+joinCoyBtn.TextStrokeColor3 = Color3.fromRGB(10, 16, 28)
+joinCoyBtn.TextStrokeTransparency = 0.6
 joinCoyBtn.Text = string.upper(I18n.T("TEAM_Coyotes"))
 joinCoyBtn.Parent = teamRow
 makeCorner(joinCoyBtn, 6)
 local coyStroke = makeStroke(joinCoyBtn, Color3.fromRGB(255, 255, 255), 2, 1)
-styleButton(joinCoyBtn, 12)
+styleButton(joinCoyBtn, 13)
 
 joinVigBtn.MouseButton1Click:Connect(function()
 	lobbyActionRemote:FireServer("SetTeam", { Team = "Vigilantes" })
@@ -1181,7 +1186,7 @@ local function renderRooms()
 
 		local isHost = myRoom.HostUserId == player.UserId
 		local modeLabel = getModeLabel(myRoom.Mode)
-		local arrow = if isHost then " ↻" else ""
+		local arrow = if isHost then "  >" else ""
 
 		waitTitle.Text = string.format(I18n.T("ROOM_OF"), myRoom.HostName)
 		hostHintLbl.Visible = isHost
@@ -1207,10 +1212,15 @@ local function renderRooms()
 		teamRow.Visible = isTdm
 		if isTdm then
 			local vigC, coyC = countRoomTeams(myRoom)
-			joinVigBtn.Text = string.format(I18n.T("JOIN_TEAM"), string.upper(I18n.T("TEAM_Vigilantes")), vigC)
-			joinCoyBtn.Text = string.format(I18n.T("JOIN_TEAM"), string.upper(I18n.T("TEAM_Coyotes")), coyC)
-			vigStroke.Transparency = if myMember.Team ~= "Coyotes" then 0.05 else 1
-			coyStroke.Transparency = if myMember.Team == "Coyotes" then 0.05 else 1
+			local onCoyotes = (myMember.Team == "Coyotes")
+			local vigTxt = string.format(I18n.T("JOIN_TEAM"), string.upper(I18n.T("TEAM_Vigilantes")), vigC)
+			local coyTxt = string.format(I18n.T("JOIN_TEAM"), string.upper(I18n.T("TEAM_Coyotes")), coyC)
+			joinVigBtn.Text = (if not onCoyotes then "* " else "") .. vigTxt
+			joinCoyBtn.Text = (if onCoyotes then "* " else "") .. coyTxt
+			joinVigBtn.BackgroundColor3 = if not onCoyotes then Color3.fromRGB(28, 114, 214) else Color3.fromRGB(24, 72, 132)
+			joinCoyBtn.BackgroundColor3 = if onCoyotes then Color3.fromRGB(218, 94, 28) else Color3.fromRGB(132, 60, 24)
+			vigStroke.Transparency = if not onCoyotes then 0.05 else 0.75
+			coyStroke.Transparency = if onCoyotes then 0.05 else 0.75
 		end
 
 		for _, child in ipairs(membersScroll:GetChildren()) do
