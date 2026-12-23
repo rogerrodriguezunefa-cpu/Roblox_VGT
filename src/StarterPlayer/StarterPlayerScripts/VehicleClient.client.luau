@@ -1066,16 +1066,14 @@ UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: 
 		return
 	end
 	if input.KeyCode == Enum.KeyCode.M or input.KeyCode == Enum.KeyCode.DPadLeft then
-		garageFrame.Visible = not garageFrame.Visible
-		if garageFrame.Visible then
-			arenaFrame.Visible = false
+		if phaseVal.Value == "EnPartida" and gameModeVal.Value ~= "FFA" and gameModeVal.Value ~= "LastCarStanding" then
+			garageFrame.Visible = not garageFrame.Visible
+			if garageFrame.Visible then
+				arenaFrame.Visible = false
+			end
 		end
 		return
 	elseif input.KeyCode == Enum.KeyCode.N or input.KeyCode == Enum.KeyCode.DPadRight then
-		arenaFrame.Visible = not arenaFrame.Visible
-		if arenaFrame.Visible then
-			garageFrame.Visible = false
-		end
 		return
 	end
 	if not activeCar then
@@ -1180,7 +1178,11 @@ RunService.RenderStepped:Connect(function(dt: number)
 	local curPhase = phaseVal.Value
 	local curMode = gameModeVal.Value
 	local inMatch = (curPhase == "EnPartida")
-	garageBtn.Visible = inMatch and curMode ~= "LastCarStanding"
+	local canSwapVehicleMidMatch = inMatch and curMode ~= "FFA" and curMode ~= "LastCarStanding"
+	garageBtn.Visible = canSwapVehicleMidMatch
+	if not canSwapVehicleMidMatch and garageFrame.Visible then
+		garageFrame.Visible = false
+	end
 	arenaBtn.Visible = false
 	camResetBtn.Visible = inMatch
 
@@ -1587,7 +1589,7 @@ end)
 
 returnToGarageRemote.OnClientEvent:Connect(function()
 	arenaFrame.Visible = false
-	if phaseVal.Value == "EnPartida" and gameModeVal.Value ~= "LastCarStanding" then
+	if phaseVal.Value == "EnPartida" and gameModeVal.Value ~= "FFA" and gameModeVal.Value ~= "LastCarStanding" then
 		garageFrame.Visible = true
 	end
 end)

@@ -149,6 +149,7 @@ type BotState = {
 
 local playerCars: { [Player]: Model } = {}
 local playerSelectedVehicle: { [Player]: string } = {}
+local matchStartVehicle: { [Player]: string } = {}
 local lastFlipTime: { [Player]: number } = {}
 local rooms: { Room } = {}
 local nextRoomNum = 1
@@ -368,6 +369,42 @@ local function getSpawnCFrame(slotIndex: number, totalSlots: number, teamId: str
 	return CFrame.lookAt(pos, Vector3.new(0, 5, 0))
 end
 
+local function getSafeRespawnCFrame(teamId: string?): CFrame
+	if gameModeVal.Value == "TeamDeathmatch" and teamId and teamId ~= "" then
+		return getSpawnCFrame(math.random(1, 3), 3, teamId)
+	end
+
+	local bestCF = CFrame.lookAt(Vector3.new(135, 5, 45), Vector3.new(0, 5, 0))
+	local bestMinDist = -1
+	local arenaId = currentArenaVal.Value
+
+	for attempt = 1, 10 do
+		local angle = ((attempt - 1) / 10 + math.random() * 0.08) * math.pi * 2
+		local radius = 125 + math.random(0, 30)
+		local pos = Vector3.new(math.cos(angle) * radius, 5, math.sin(angle) * radius)
+		if arenaId == "GhostTown" and math.abs(pos.Z) < 28 then
+			pos = Vector3.new(pos.X, 5, if pos.Z >= 0 then 36 else -36)
+		end
+
+		local nearestEnemy = math.huge
+		for _, child in ipairs(vehiclesFolder:GetChildren()) do
+			if child:IsA("Model") and child.PrimaryPart and not child:GetAttribute("Destroyed") and not child:GetAttribute("IsDestroyed") then
+				local d = (child.PrimaryPart.Position - pos).Magnitude
+				if d < nearestEnemy then
+					nearestEnemy = d
+				end
+			end
+		end
+
+		if nearestEnemy > bestMinDist then
+			bestMinDist = nearestEnemy
+			bestCF = CFrame.lookAt(pos, Vector3.new(0, 5, 0))
+		end
+	end
+
+	return bestCF
+end
+
 local function spawnPlayerCar(player: Player, character: Model, spawnCFOverride: CFrame?)
 	if playerCars[player] then
 		playerCars[player]:Destroy()
@@ -375,20 +412,20 @@ local function spawnPlayerCar(player: Player, character: Model, spawnCFOverride:
 	end
 
 	local humanoid = character:WaitForChild("Humanoid", 5) :: Humanoid?
+	local _rootPart = character:WaitForChild("HumanoidRootPart", 5)
 	if not humanoid then
 		return
 	end
 
-	local spawnCF = spawnCFOverride
-	if not spawnCF then
-		local spawnAngle = math.random() * math.pi * 2
-		local spawnPos = Vector3.new(math.cos(spawnAngle) * 58, 5, math.sin(spawnAngle) * 58)
-		spawnCF = CFrame.lookAt(spawnPos, Vector3.new(0, 5, 0))
-	end
-
-	local selectedId = playerSelectedVehicle[player] or "Rattler"
 	local teamAttr = player:GetAttribute("Team")
 	local teamId = if typeof(teamAttr) == "string" and teamAttr ~= "" then teamAttr else ""
+
+	local spawnCF = spawnCFOverride or getSafeRespawnCFrame(teamId)
+
+	local lockedId = if phaseVal.Value == "EnPartida" and gameModeVal.Value == "FFA"
+		then matchStartVehicle[player]
+		else nil
+	local selectedId = lockedId or playerSelectedVehicle[player] or "Rattler"
 
 	local car = VehicleFactory.CreateCar({
 		Name = player.Name .. "_Car",
@@ -420,9 +457,12 @@ local function spawnPlayerCar(player: Player, character: Model, spawnCFOverride:
 				return
 			end
 
-			task.delay(4, function()
+			local respawnDelay = Config.COMBAT.RESPAWN_DELAY or 3.5
+			task.delay(respawnDelay, function()
 				if player.Parent and playerCars[player] == car and phaseVal.Value == "EnPartida" and myMatchId == matchIdCounter then
-					returnToGarageRemote:FireClient(player)
+					if gameModeVal.Value ~= "FFA" and gameModeVal.Value ~= "LastCarStanding" then
+						returnToGarageRemote:FireClient(player)
+					end
 					player:LoadCharacter()
 				end
 			end)
@@ -513,9 +553,15 @@ local function spawnPlayerCar(player: Player, character: Model, spawnCFOverride:
 		end)
 	end
 
-	task.wait(0.2)
+	task.wait(0.15)
 	if humanoid.Health > 0 and seat.Parent then
+		character:PivotTo(seat.CFrame + Vector3.new(0, 2, 0))
 		seat:Sit(humanoid)
+		task.delay(0.25, function()
+			if humanoid.Health > 0 and seat.Parent and seat.Occupant ~= humanoid and not seat.Disabled then
+				seat:Sit(humanoid)
+			end
+		end)
 	end
 end
 
@@ -672,6 +718,7 @@ local function runMatch(room: Room)
 				p:SetAttribute("Team", "")
 			end
 			playerSelectedVehicle[p] = m.VehicleId
+			matchStartVehicle[p] = m.VehicleId
 			table.insert(participants, { Player = p, Member = m })
 		end
 	end
@@ -871,6 +918,7 @@ local function runMatch(room: Room)
 	end
 
 	-- Regresar al Lobby
+	table.clear(matchStartVehicle)
 	clearAllActiveVehicles()
 	for _, p in ipairs(Players:GetPlayers()) do
 		p:SetAttribute("Eliminated", false)
@@ -908,6 +956,9 @@ flipRemote.OnServerEvent:Connect(function(player: Player)
 end)
 
 selectVehicleRemote.OnServerEvent:Connect(function(player: Player, vehicleId: string)
+	if phaseVal.Value == "EnPartida" and (gameModeVal.Value == "FFA" or gameModeVal.Value == "LastCarStanding") then
+		return
+	end
 	local cleanId = sanitizeVehicle(vehicleId)
 	playerSelectedVehicle[player] = cleanId
 
@@ -1130,6 +1181,7 @@ Players.PlayerRemoving:Connect(function(player: Player)
 	end
 	removePlayerFromRoom(player)
 	playerSelectedVehicle[player] = nil
+	matchStartVehicle[player] = nil
 	lastFlipTime[player] = nil
 end)
 
