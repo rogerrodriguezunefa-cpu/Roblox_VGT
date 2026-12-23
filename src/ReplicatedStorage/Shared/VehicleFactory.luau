@@ -103,6 +103,50 @@ function VehicleFactory.CreateCar(options: {
 		local adaptedChassis, adaptedSeat = MeshVehicleAdapter.BuildFromMesh(vType, model, spawnCFrame, maxSpeed)
 		if adaptedChassis and adaptedSeat then
 			chassis = adaptedChassis
+			if vType == "Van" then
+				local bodyFolder = model:FindFirstChild("Body")
+				local carroceria = bodyFolder and bodyFolder:FindFirstChild("Carroceria")
+				local bodyCF, bodySize = chassis.CFrame, chassis.Size
+				if carroceria then
+					if carroceria:IsA("BasePart") then
+						bodyCF, bodySize = carroceria.CFrame, carroceria.Size
+					elseif carroceria:IsA("Model") then
+						bodyCF, bodySize = carroceria:GetBoundingBox()
+					end
+				end
+				local localCenter = chassis.CFrame:PointToObjectSpace(bodyCF.Position)
+				local plateW = math.clamp(bodySize.X * 0.28, 1.6, 2.8)
+				local plateH = plateW * 0.5
+				local plateY = localCenter.Y - bodySize.Y * 0.405
+				local plateZ = localCenter.Z + bodySize.Z * 0.489
+
+				local bracket = createPart({
+					Name = "VanLicenseBracket",
+					Size = Vector3.new(plateW + 0.14, plateH + 0.14, 0.12),
+					Color = Color3.fromRGB(175, 180, 190),
+					Material = Enum.Material.Metal,
+					CanCollide = false,
+					Massless = true,
+					Parent = bodyFolder or model,
+				})
+				bracket.TopSurface = Enum.SurfaceType.Smooth
+				bracket.CFrame = chassis.CFrame * CFrame.new(0, plateY, plateZ)
+				weldParts(chassis, bracket)
+
+				local plate = createPart({
+					Name = "VanUFOPlate",
+					Size = Vector3.new(plateW, plateH, 0.08),
+					Color = Color3.fromRGB(246, 240, 220),
+					Material = Enum.Material.SmoothPlastic,
+					CanCollide = false,
+					Massless = true,
+					Parent = bodyFolder or model,
+				})
+				plate.TopSurface = Enum.SurfaceType.Smooth
+				plate.CFrame = chassis.CFrame * CFrame.new(0, plateY, plateZ + 0.05)
+				weldParts(chassis, plate)
+				VehicleModels.DecorateVanUFOPlate(plate)
+			end
 			if not isBot then
 				local enterPrompt = Instance.new("ProximityPrompt")
 				enterPrompt.Name = "EnterPrompt"

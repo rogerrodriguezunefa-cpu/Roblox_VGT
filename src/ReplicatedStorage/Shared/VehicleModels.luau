@@ -185,6 +185,117 @@ builders.Jefferson = function(model, chassis, carColor)
 	addLego(model, chassis, "TrunkLid", Vector3.new(5.4, 0.35, 3.2), CFrame.new(0, 2.6, 5.4) * CFrame.Angles(math.rad(-35), 0, 0), carColor)
 end
 
+-- Renderiza la placa patente trasera icónica "I [♥] UFO" de la Van de Dave con corazón vectorial rojo (100% compatible sin glifos faltantes)
+function VehicleModels.DecorateVanUFOPlate(plate: BasePart)
+	local pGui = Instance.new("SurfaceGui")
+	pGui.Name = "UFOLicensePlateGui"
+	pGui.Face = Enum.NormalId.Back
+	pGui.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
+	pGui.CanvasSize = Vector2.new(360, 180)
+	pGui.LightInfluence = 0.25
+	pGui.ZOffset = 1
+	pGui.Parent = plate
+
+	local bg = Instance.new("Frame")
+	bg.Name = "PlateBg"
+	bg.Size = UDim2.new(1, -12, 1, -12)
+	bg.Position = UDim2.new(0, 6, 0, 6)
+	bg.BackgroundColor3 = Color3.fromRGB(246, 240, 220)
+	bg.BorderSizePixel = 0
+	bg.Parent = pGui
+
+	local bgCorner = Instance.new("UICorner")
+	bgCorner.CornerRadius = UDim.new(0, 14)
+	bgCorner.Parent = bg
+
+	local border = Instance.new("UIStroke")
+	border.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	border.Color = Color3.fromRGB(24, 42, 86)
+	border.Thickness = 5
+	border.Parent = bg
+
+	-- Tornillos superiores de la patente
+	for _, bx in ipairs({ 26, 322 }) do
+		local bolt = Instance.new("Frame")
+		bolt.Size = UDim2.new(0, 10, 0, 10)
+		bolt.AnchorPoint = Vector2.new(0.5, 0.5)
+		bolt.Position = UDim2.new(0, bx, 0, 18)
+		bolt.BackgroundColor3 = Color3.fromRGB(120, 126, 138)
+		bolt.BorderSizePixel = 0
+		bolt.Parent = bg
+		local bc = Instance.new("UICorner")
+		bc.CornerRadius = UDim.new(1, 0)
+		bc.Parent = bolt
+	end
+
+	-- Encabezado clásico años 70
+	local stateHeader = Instance.new("TextLabel")
+	stateHeader.Size = UDim2.new(1, 0, 0, 28)
+	stateHeader.Position = UDim2.new(0, 0, 0, 6)
+	stateHeader.BackgroundTransparency = 1
+	stateHeader.Font = Enum.Font.GothamBlack
+	stateHeader.TextColor3 = Color3.fromRGB(185, 72, 34)
+	stateHeader.TextSize = 20
+	stateHeader.Text = "NEVADA  •  76"
+	stateHeader.Parent = bg
+
+	-- Letra "I" a la izquierda
+	local txtI = Instance.new("TextLabel")
+	txtI.Name = "LetterI"
+	txtI.Size = UDim2.new(0, 56, 0, 112)
+	txtI.Position = UDim2.new(0, 18, 0, 42)
+	txtI.BackgroundTransparency = 1
+	txtI.Font = Enum.Font.GothamBlack
+	txtI.TextColor3 = Color3.fromRGB(18, 32, 74)
+	txtI.TextSize = 96
+	txtI.Text = "I"
+	txtI.Parent = bg
+
+	-- Corazón rojo vectorial (C1 continuo: diamante 44x44 a 45° + 2 círculos tangentes 44x44)
+	local heartBox = Instance.new("Frame")
+	heartBox.Name = "HeartIcon"
+	heartBox.Size = UDim2.new(0, 84, 0, 84)
+	heartBox.Position = UDim2.new(0, 74, 0, 58)
+	heartBox.BackgroundTransparency = 1
+	heartBox.Parent = bg
+
+	local heartColor = Color3.fromRGB(220, 26, 38)
+
+	local diamond = Instance.new("Frame")
+	diamond.Size = UDim2.new(0, 44, 0, 44)
+	diamond.AnchorPoint = Vector2.new(0.5, 0.5)
+	diamond.Position = UDim2.new(0, 42, 0, 47)
+	diamond.Rotation = 45
+	diamond.BackgroundColor3 = heartColor
+	diamond.BorderSizePixel = 0
+	diamond.Parent = heartBox
+
+	for _, lobePos in ipairs({ Vector2.new(26.4, 31.4), Vector2.new(57.6, 31.4) }) do
+		local lobe = Instance.new("Frame")
+		lobe.Size = UDim2.new(0, 44, 0, 44)
+		lobe.AnchorPoint = Vector2.new(0.5, 0.5)
+		lobe.Position = UDim2.new(0, lobePos.X, 0, lobePos.Y)
+		lobe.BackgroundColor3 = heartColor
+		lobe.BorderSizePixel = 0
+		lobe.Parent = heartBox
+		local lc = Instance.new("UICorner")
+		lc.CornerRadius = UDim.new(1, 0)
+		lc.Parent = lobe
+	end
+
+	-- Palabra "UFO" a la derecha
+	local txtUfo = Instance.new("TextLabel")
+	txtUfo.Name = "WordUFO"
+	txtUfo.Size = UDim2.new(0, 174, 0, 112)
+	txtUfo.Position = UDim2.new(0, 160, 0, 42)
+	txtUfo.BackgroundTransparency = 1
+	txtUfo.Font = Enum.Font.GothamBlack
+	txtUfo.TextColor3 = Color3.fromRGB(18, 32, 74)
+	txtUfo.TextXAlignment = Enum.TextXAlignment.Left
+	txtUfo.TextScaled = true
+	txtUfo.Text = "UFO"
+	txtUfo.Parent = bg
+end
 -- 5. Van (Dave) - Diseño LEGO fiel: marrón/beige con franja crema, ojo de buey, escalera, repuesto y placa I <3 UFO
 builders.Van = function(model, chassis, carColor)
 	local tan = Color3.fromRGB(165, 140, 102)
@@ -222,18 +333,8 @@ builders.Van = function(model, chassis, carColor)
 	addLego(model, chassis, "SpareTire", Vector3.new(1.1, 2.8, 2.8), CFrame.new(1.8, 1.8, 7.4) * CFrame.Angles(0, math.rad(90), 0), Color3.fromRGB(28, 28, 30), Enum.Material.Rubber, Enum.PartType.Cylinder)
 	addLego(model, chassis, "SpareRim", Vector3.new(1.18, 1.7, 1.7), CFrame.new(1.8, 1.8, 7.4) * CFrame.Angles(0, math.rad(90), 0), CHROME, Enum.Material.Metal, Enum.PartType.Cylinder)
 
-	local plate = addLego(model, chassis, "UFOPlate", Vector3.new(2.6, 1.0, 0.3), CFrame.new(0.6, 0.4, 7.15), white)
-	local pGui = Instance.new("SurfaceGui")
-	pGui.Face = Enum.NormalId.Back
-	pGui.Parent = plate
-	local pTxt = Instance.new("TextLabel")
-	pTxt.Size = UDim2.fromScale(1, 1)
-	pTxt.BackgroundTransparency = 1
-	pTxt.Font = Enum.Font.GothamBlack
-	pTxt.TextScaled = true
-	pTxt.TextColor3 = Color3.fromRGB(25, 25, 28)
-	pTxt.Text = "I ♥ UFO"
-	pTxt.Parent = pGui
+	local plate = addLego(model, chassis, "UFOPlate", Vector3.new(2.4, 1.2, 0.22), CFrame.new(0.0, 0.45, 7.18), white, Enum.Material.Metal)
+	VehicleModels.DecorateVanUFOPlate(plate)
 end
 
 -- 6. MothTruck (Convoy) - Diseño LEGO fiel: tráiler naranja/blanco con escapes cromados y rack amarillo de neumáticos
