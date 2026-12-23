@@ -149,19 +149,24 @@ function ArenaProps.ApplyAtmosphere(arenaId: string, clockTime: number)
 		cc.Contrast = 0.14
 		cc.TintColor = Color3.fromRGB(255, 235, 210)
 	elseif arenaId == "CasinoCity" then
-		Lighting.Brightness = 1.4
-		Lighting.OutdoorAmbient = Color3.fromRGB(48, 42, 75)
-		atmo.Density = 0.28
-		atmo.Offset = 0.05
-		atmo.Color = Color3.fromRGB(65, 48, 110)
-		atmo.Decay = Color3.fromRGB(28, 20, 48)
-		atmo.Glare = 0.1
-		atmo.Haze = 1.5
-		bloom.Threshold = 0.85
-		bloom.Intensity = 0.65
-		bloom.Size = 28
-		sunRays.Intensity = 0
-		cc.Saturation = 0.22
+		-- Atardecer cálido de Las Vegas (alta visibilidad, sin oscuridad cerrada ni deslumbramiento LED)
+		Lighting.Brightness = 2.4
+		Lighting.Ambient = Color3.fromRGB(118, 112, 124)
+		Lighting.OutdoorAmbient = Color3.fromRGB(148, 134, 138)
+		atmo.Density = 0.20
+		atmo.Offset = 0.12
+		atmo.Color = Color3.fromRGB(235, 190, 155)
+		atmo.Decay = Color3.fromRGB(145, 112, 135)
+		atmo.Glare = 0.12
+		atmo.Haze = 0.85
+		bloom.Threshold = 1.5
+		bloom.Intensity = 0.16
+		bloom.Size = 16
+		sunRays.Intensity = 0.08
+		cc.Brightness = 0.04
+		cc.Contrast = 0.07
+		cc.Saturation = 0.08
+		cc.TintColor = Color3.fromRGB(255, 246, 236)
 	elseif arenaId == "SecretBase" then
 		Lighting.Brightness = 2.0
 		Lighting.OutdoorAmbient = Color3.fromRGB(92, 118, 128)
@@ -288,34 +293,47 @@ function ArenaProps.BuildNaturalPerimeter(arena: Folder, biome: string, radius: 
 				Parent = folder,
 			})
 		elseif biome == "city" then
-			local bH = 80 + ((i * 61) % 140)
+			local bH = 75 + ((i * 53) % 120)
 			local bW = 95 + ((i * 23) % 45)
 			local bD = 75 + ((i * 19) % 35)
+			local facadeTones = {
+				Color3.fromRGB(178, 166, 148),
+				Color3.fromRGB(158, 150, 142),
+				Color3.fromRGB(168, 148, 134),
+				Color3.fromRGB(144, 152, 164),
+			}
+			local trimTones = {
+				Color3.fromRGB(198, 148, 68),
+				Color3.fromRGB(175, 92, 68),
+				Color3.fromRGB(92, 138, 162),
+				Color3.fromRGB(132, 122, 108),
+			}
 			local tower = makePart({
 				Name = "SkylineTower_" .. i,
 				Size = Vector3.new(bW, bH, bD),
 				CFrame = faceCenter * CFrame.new(0, bH * 0.5, 25),
-				Color = Color3.fromRGB(28 + (i % 3) * 8, 30 + (i % 3) * 6, 46 + (i % 2) * 12),
+				Color = facadeTones[(i % #facadeTones) + 1],
 				Material = Enum.Material.Concrete,
 				CanCollide = false,
 				Parent = folder,
 			})
 			makePart({
-				Name = "RoofTrim_" .. i,
-				Size = Vector3.new(bW + 2, 2.8, bD + 2),
+				Name = "RoofCornice_" .. i,
+				Size = Vector3.new(bW + 2.4, 3.0, bD + 2.4),
 				CFrame = tower.CFrame * CFrame.new(0, bH * 0.5, 0),
-				Color = neonColors[(i % #neonColors) + 1],
-				Material = Enum.Material.Neon,
+				Color = trimTones[(i % #trimTones) + 1],
+				Material = Enum.Material.SmoothPlastic,
 				CanCollide = false,
 				Parent = folder,
 			})
 			for strip = 1, 3 do
 				makePart({
 					Name = "WinBand_" .. i .. "_" .. strip,
-					Size = Vector3.new(bW + 0.8, 3.2, 2),
-					CFrame = tower.CFrame * CFrame.new(0, -bH * 0.25 + strip * (bH * 0.2), -bD * 0.5 - 0.2),
-					Color = Color3.fromRGB(255, 226, 155),
-					Material = Enum.Material.Neon,
+					Size = Vector3.new(bW + 0.6, 3.4, 1.4),
+					CFrame = tower.CFrame * CFrame.new(0, -bH * 0.25 + strip * (bH * 0.2), -bD * 0.5 - 0.15),
+					Color = Color3.fromRGB(125, 152, 178),
+					Material = Enum.Material.Glass,
+					Transparency = 0.2,
 					CanCollide = false,
 					Parent = folder,
 				})
@@ -601,8 +619,13 @@ function ArenaProps.BuildRoadNetwork(arena: Folder, style: string, ringRadius: n
 
 		if style == "strip" then
 			for _, mz in ipairs({ -310, -170, 170, 310 }) do
-				makePart({ Name = "StripMedian", Size = Vector3.new(6, 0.8, 86), CFrame = CFrame.new(0, 0.4, mz), Color = Color3.fromRGB(36, 32, 52), Material = Enum.Material.Marble, CanCollide = false, Parent = folder })
-				makePart({ Name = "StripMedianNeon", Size = Vector3.new(6.4, 0.35, 86.4), CFrame = CFrame.new(0, 0.78, mz), Color = Color3.fromRGB(255, 65, 185), Material = Enum.Material.Neon, CanCollide = false, Parent = folder })
+				makePart({ Name = "StripMedian", Size = Vector3.new(6, 0.8, 86), CFrame = CFrame.new(0, 0.4, mz), Color = Color3.fromRGB(192, 184, 172), Material = Enum.Material.Marble, CanCollide = false, Parent = folder })
+				makePart({ Name = "StripMedianGrass", Size = Vector3.new(4.2, 0.25, 82), CFrame = CFrame.new(0, 0.85, mz), Color = Color3.fromRGB(84, 152, 74), Material = Enum.Material.Grass, CanCollide = false, Parent = folder })
+			end
+			for d = -720, 720, 64 do
+				if math.abs(d) > 48 then
+					makePart({ Name = "DashEW", Size = Vector3.new(24, 0.24, 1.1), CFrame = CFrame.new(d, 0.11, 0), Color = lineColor, Material = Enum.Material.SmoothPlastic, CanCollide = false, Parent = folder })
+				end
 			end
 		elseif style ~= "dirt" then
 			for d = -760, 760, 56 do
@@ -656,17 +679,17 @@ function ArenaProps.BuildRoadNetwork(arena: Folder, style: string, ringRadius: n
 			makePart({ Name = "LampArm_" .. i, Size = Vector3.new(1.0, 0.8, 6.5), CFrame = lampCF * CFrame.new(0, 21.5, 2.8), Color = Color3.fromRGB(58, 62, 68), Material = Enum.Material.Metal, CanCollide = false, Parent = folder })
 			local bulb = makePart({
 				Name = "LampBulb_" .. i,
-				Size = Vector3.new(2.2, 0.7, 2.6),
+				Size = Vector3.new(2.2, 0.6, 2.4),
 				CFrame = lampCF * CFrame.new(0, 21.0, 5.2),
-				Color = if style == "strip" then Color3.fromRGB(255, 232, 170) else Color3.fromRGB(255, 240, 200),
-				Material = Enum.Material.Neon,
+				Color = Color3.fromRGB(255, 240, 205),
+				Material = Enum.Material.SmoothPlastic,
 				CanCollide = false,
 				Parent = folder,
 			})
 			local pl = Instance.new("PointLight")
-			pl.Color = bulb.Color
-			pl.Range = 55
-			pl.Brightness = if style == "strip" then 2.4 else 1.4
+			pl.Color = Color3.fromRGB(255, 236, 195)
+			pl.Range = 52
+			pl.Brightness = 1.2
 			pl.Shadows = false
 			pl.Parent = bulb
 		end
@@ -1099,27 +1122,27 @@ function ArenaProps.BuildOilDerrick(parent: Instance, pos: Vector3): Model
 	return m
 end
 
--- Hotel Casino de Las Vegas con neón y pórtico
-function ArenaProps.BuildCasinoHotel(parent: Instance, cf: CFrame, neonColor: Color3, title: string): Model
+-- Hotel Casino clásico estilo años 70 (arquitectura cálida de travertino y cristal, sin exceso de neón)
+function ArenaProps.BuildCasinoHotel(parent: Instance, cf: CFrame, accentColor: Color3, title: string): Model
 	local m = Instance.new("Model")
 	m.Name = "Casino_" .. title
 	m.Parent = parent
 
-	local podium = makePart({ Name = "Podium", Size = Vector3.new(66, 22, 48), CFrame = cf * CFrame.new(0, 11, 0), Color = Color3.fromRGB(46, 40, 62), Material = Enum.Material.Concrete, Parent = m })
+	local podium = makePart({ Name = "Podium", Size = Vector3.new(66, 22, 48), CFrame = cf * CFrame.new(0, 11, 0), Color = Color3.fromRGB(198, 186, 168), Material = Enum.Material.Marble, Parent = m })
 	m.PrimaryPart = podium
-	local tower = makePart({ Name = "Tower", Size = Vector3.new(44, 72, 28), CFrame = cf * CFrame.new(0, 56, 8), Color = Color3.fromRGB(36, 32, 54), Material = Enum.Material.SmoothPlastic, Parent = m })
-	-- Bandas luminosas de ventanas
+	local tower = makePart({ Name = "Tower", Size = Vector3.new(44, 72, 28), CFrame = cf * CFrame.new(0, 56, 8), Color = Color3.fromRGB(178, 168, 154), Material = Enum.Material.Concrete, Parent = m })
+	-- Bandas arquitectónicas de cristal bronce/dorado (sin brillo LED)
 	for floor = 1, 5 do
-		makePart({ Name = "WinBand_" .. floor, Size = Vector3.new(45, 3.0, 29), CFrame = cf * CFrame.new(0, 24 + floor * 12, 8), Color = Color3.fromRGB(255, 225, 145), Material = Enum.Material.Neon, CanCollide = false, Parent = m })
+		makePart({ Name = "WinBand_" .. floor, Size = Vector3.new(44.8, 3.0, 28.8), CFrame = cf * CFrame.new(0, 24 + floor * 12, 8), Color = Color3.fromRGB(142, 166, 188), Material = Enum.Material.Glass, Transparency = 0.2, CanCollide = false, Parent = m })
 	end
-	makePart({ Name = "CrownNeon", Size = Vector3.new(46, 3.2, 30), CFrame = tower.CFrame * CFrame.new(0, 36, 0), Color = neonColor, Material = Enum.Material.Neon, CanCollide = false, Parent = m })
-	-- Pórtico de entrada
-	makePart({ Name = "Canopy", Size = Vector3.new(36, 2.5, 18), CFrame = cf * CFrame.new(0, 14, -31), Color = neonColor, Material = Enum.Material.Neon, CanCollide = false, Parent = m })
+	makePart({ Name = "CrownCornice", Size = Vector3.new(46, 3.2, 30), CFrame = tower.CFrame * CFrame.new(0, 36, 0), Color = accentColor, Material = Enum.Material.SmoothPlastic, CanCollide = false, Parent = m })
+	-- Pórtico de entrada en metal/mármol pintado
+	makePart({ Name = "Canopy", Size = Vector3.new(36, 2.5, 18), CFrame = cf * CFrame.new(0, 14, -31), Color = accentColor, Material = Enum.Material.SmoothPlastic, CanCollide = false, Parent = m })
 	for _, cx in ipairs({ -15, 15 }) do
-		makePart({ Name = "CanopyCol", Size = Vector3.new(2.5, 14, 2.5), CFrame = cf * CFrame.new(cx, 7, -38), Color = Color3.fromRGB(220, 215, 200), Material = Enum.Material.Marble, Parent = m })
+		makePart({ Name = "CanopyCol", Size = Vector3.new(2.5, 14, 2.5), CFrame = cf * CFrame.new(cx, 7, -38), Color = Color3.fromRGB(228, 222, 210), Material = Enum.Material.Marble, Parent = m })
 	end
-	local marquee = makePart({ Name = "Marquee", Size = Vector3.new(42, 10, 1.5), CFrame = cf * CFrame.new(0, 27, -24.5), Color = Color3.fromRGB(20, 16, 32), Material = Enum.Material.SmoothPlastic, CanCollide = false, Parent = m })
-	addSignGui(marquee, title, Color3.fromRGB(22, 18, 34), neonColor, Enum.NormalId.Front)
+	local marquee = makePart({ Name = "Marquee", Size = Vector3.new(42, 10, 1.5), CFrame = cf * CFrame.new(0, 27, -24.5), Color = Color3.fromRGB(34, 28, 42), Material = Enum.Material.SmoothPlastic, CanCollide = false, Parent = m })
+	addSignGui(marquee, title, Color3.fromRGB(34, 28, 42), accentColor, Enum.NormalId.Front)
 	return m
 end
 
@@ -1559,40 +1582,40 @@ function ArenaProps.BuildPipeBridgeWithFlare(parent: Instance, cf: CFrame): Mode
 	return m
 end
 
--- Casino City: Arco luminoso de bienvenida sobre el Strip, palmeras de neón y ruleta gigante giratoria
+-- Casino City: Arco clásico retro de bienvenida sobre el Strip y palmeras naturales de boulevard
 function ArenaProps.BuildVegasWelcomeArch(parent: Instance, cf: CFrame): Model
 	local m = Instance.new("Model")
 	m.Name = "VegasWelcomeArch"
 	m.Parent = parent
 
-	local colL = makePart({ Name = "ArchTowerL", Size = Vector3.new(5.5, 28, 5.5), CFrame = cf * CFrame.new(-34, 14, 0), Color = Color3.fromRGB(220, 175, 55), Material = Enum.Material.Metal, Parent = m })
+	local colL = makePart({ Name = "ArchTowerL", Size = Vector3.new(5.5, 28, 5.5), CFrame = cf * CFrame.new(-34, 14, 0), Color = Color3.fromRGB(212, 174, 82), Material = Enum.Material.Metal, Parent = m })
 	m.PrimaryPart = colL
-	makePart({ Name = "ArchTowerR", Size = Vector3.new(5.5, 28, 5.5), CFrame = cf * CFrame.new(34, 14, 0), Color = Color3.fromRGB(220, 175, 55), Material = Enum.Material.Metal, Parent = m })
-	makePart({ Name = "ArchNeonTrimL", Size = Vector3.new(6.0, 26, 1.2), CFrame = cf * CFrame.new(-34, 14, 0), Color = Color3.fromRGB(255, 65, 185), Material = Enum.Material.Neon, CanCollide = false, Parent = m })
-	makePart({ Name = "ArchNeonTrimR", Size = Vector3.new(6.0, 26, 1.2), CFrame = cf * CFrame.new(34, 14, 0), Color = Color3.fromRGB(65, 230, 255), Material = Enum.Material.Neon, CanCollide = false, Parent = m })
-	local banner = makePart({ Name = "WelcomeBanner", Size = Vector3.new(74, 9, 3.2), CFrame = cf * CFrame.new(0, 27, 0), Color = Color3.fromRGB(24, 18, 42), Material = Enum.Material.SmoothPlastic, Parent = m })
-	makePart({ Name = "BannerFrame", Size = Vector3.new(75.5, 10.4, 2.4), CFrame = cf * CFrame.new(0, 27, 0), Color = Color3.fromRGB(255, 205, 55), Material = Enum.Material.Neon, CanCollide = false, Parent = m })
-	addSignGui(banner, "FABULOUS CASINO CITY", Color3.fromRGB(24, 18, 42), Color3.fromRGB(255, 225, 85), Enum.NormalId.Front)
-	addSignGui(banner, "GOOD LUCK DRIVERS!", Color3.fromRGB(24, 18, 42), Color3.fromRGB(85, 235, 255), Enum.NormalId.Back)
+	makePart({ Name = "ArchTowerR", Size = Vector3.new(5.5, 28, 5.5), CFrame = cf * CFrame.new(34, 14, 0), Color = Color3.fromRGB(212, 174, 82), Material = Enum.Material.Metal, Parent = m })
+	makePart({ Name = "ArchTrimL", Size = Vector3.new(6.0, 26, 1.2), CFrame = cf * CFrame.new(-34, 14, 0), Color = Color3.fromRGB(185, 62, 58), Material = Enum.Material.SmoothPlastic, CanCollide = false, Parent = m })
+	makePart({ Name = "ArchTrimR", Size = Vector3.new(6.0, 26, 1.2), CFrame = cf * CFrame.new(34, 14, 0), Color = Color3.fromRGB(185, 62, 58), Material = Enum.Material.SmoothPlastic, CanCollide = false, Parent = m })
+	local banner = makePart({ Name = "WelcomeBanner", Size = Vector3.new(74, 9, 3.2), CFrame = cf * CFrame.new(0, 27, 0), Color = Color3.fromRGB(36, 30, 48), Material = Enum.Material.SmoothPlastic, Parent = m })
+	makePart({ Name = "BannerFrame", Size = Vector3.new(75.5, 10.4, 2.4), CFrame = cf * CFrame.new(0, 27, 0), Color = Color3.fromRGB(218, 178, 72), Material = Enum.Material.Metal, CanCollide = false, Parent = m })
+	addSignGui(banner, "FABULOUS CASINO CITY", Color3.fromRGB(36, 30, 48), Color3.fromRGB(248, 215, 105), Enum.NormalId.Front)
+	addSignGui(banner, "GOOD LUCK DRIVERS!", Color3.fromRGB(36, 30, 48), Color3.fromRGB(235, 238, 245), Enum.NormalId.Back)
 	return m
 end
 
-function ArenaProps.BuildNeonPalmTree(parent: Instance, pos: Vector3, frondNeon: Color3): Model
+function ArenaProps.BuildNeonPalmTree(parent: Instance, pos: Vector3, _frondNeon: Color3): Model
 	local m = Instance.new("Model")
-	m.Name = "NeonPalmTree"
+	m.Name = "BoulevardPalmTree"
 	m.Parent = parent
 
-	local trunk = makePart({ Name = "PalmTrunk", Size = Vector3.new(18, 2.2, 2.2), CFrame = CFrame.new(pos.X, 9, pos.Z) * CFrame.Angles(0, 0, math.rad(90)), Color = Color3.fromRGB(118, 84, 54), Material = Enum.Material.Wood, Shape = Enum.PartType.Cylinder, Parent = m })
+	local trunk = makePart({ Name = "PalmTrunk", Size = Vector3.new(18, 2.2, 2.2), CFrame = CFrame.new(pos.X, 9, pos.Z) * CFrame.Angles(0, 0, math.rad(90)), Color = Color3.fromRGB(132, 96, 62), Material = Enum.Material.Wood, Shape = Enum.PartType.Cylinder, Parent = m })
 	m.PrimaryPart = trunk
-	makePart({ Name = "TrunkNeonRing", Size = Vector3.new(0.8, 2.7, 2.7), CFrame = CFrame.new(pos.X, 14, pos.Z) * CFrame.Angles(0, 0, math.rad(90)), Color = frondNeon, Material = Enum.Material.Neon, Shape = Enum.PartType.Cylinder, CanCollide = false, Parent = m })
+	makePart({ Name = "PalmCrown", Size = Vector3.new(2.8, 2.4, 2.8), CFrame = CFrame.new(pos.X, 17.6, pos.Z), Color = Color3.fromRGB(98, 128, 56), Material = Enum.Material.Grass, Shape = Enum.PartType.Ball, CanCollide = false, Parent = m })
 	for f = 0, 5 do
 		local ang = math.rad(f * 60)
 		makePart({
 			Name = "PalmFrond_" .. f,
 			Size = Vector3.new(2.2, 0.45, 9.5),
 			CFrame = CFrame.new(pos.X, 18, pos.Z) * CFrame.Angles(0, ang, 0) * CFrame.new(0, -0.8, -4.6) * CFrame.Angles(math.rad(-22), 0, 0),
-			Color = Color3.fromRGB(46, 175, 88),
-			Material = Enum.Material.SmoothPlastic,
+			Color = Color3.fromRGB(58, 158, 72),
+			Material = Enum.Material.Grass,
 			CanCollide = false,
 			Parent = m,
 		})

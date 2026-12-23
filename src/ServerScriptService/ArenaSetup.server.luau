@@ -927,35 +927,35 @@ arenaBuilders.CasinoCity = function(arena, token)
 	ArenaProps.BuildRoadNetwork(arena, "strip", 470, false, "strip")
 
 	local hotels = {
-		{ CF = CFrame.new(-240, 0, -240) * CFrame.Angles(0, math.rad(135), 0), Color = Color3.fromRGB(255, 65, 175), Title = "STARDUST" },
-		{ CF = CFrame.new(240, 0, -240) * CFrame.Angles(0, math.rad(-135), 0), Color = Color3.fromRGB(65, 225, 255), Title = "MIRAGE" },
-		{ CF = CFrame.new(-240, 0, 240) * CFrame.Angles(0, math.rad(45), 0), Color = Color3.fromRGB(255, 210, 55), Title = "LUCKY 8" },
-		{ CF = CFrame.new(240, 0, 240) * CFrame.Angles(0, math.rad(-45), 0), Color = Color3.fromRGB(120, 255, 110), Title = "GOLDEN V8" },
-		{ CF = CFrame.new(0, 0, -490) * CFrame.Angles(0, math.rad(180), 0), Color = Color3.fromRGB(255, 125, 55), Title = "NEON PALMS" },
-		{ CF = CFrame.new(0, 0, 490) * CFrame.Angles(0, math.rad(0), 0), Color = Color3.fromRGB(185, 85, 255), Title = "ROYAL" },
+		{ CF = CFrame.new(-240, 0, -240) * CFrame.Angles(0, math.rad(135), 0), Color = Color3.fromRGB(192, 76, 68), Title = "STARDUST" },
+		{ CF = CFrame.new(240, 0, -240) * CFrame.Angles(0, math.rad(-135), 0), Color = Color3.fromRGB(62, 138, 172), Title = "MIRAGE" },
+		{ CF = CFrame.new(-240, 0, 240) * CFrame.Angles(0, math.rad(45), 0), Color = Color3.fromRGB(205, 158, 56), Title = "LUCKY 8" },
+		{ CF = CFrame.new(240, 0, 240) * CFrame.Angles(0, math.rad(-45), 0), Color = Color3.fromRGB(74, 152, 98), Title = "GOLDEN V8" },
+		{ CF = CFrame.new(0, 0, -490) * CFrame.Angles(0, math.rad(180), 0), Color = Color3.fromRGB(198, 112, 54), Title = "DESERT PALMS" },
+		{ CF = CFrame.new(0, 0, 490) * CFrame.Angles(0, math.rad(0), 0), Color = Color3.fromRGB(135, 92, 168), Title = "ROYAL" },
 	}
 	for _, h in ipairs(hotels) do
 		ArenaProps.BuildCasinoHotel(arena, h.CF, h.Color, h.Title)
 	end
 
-	-- 2 arcos luminosos gigantes sobre el Strip
+	-- 2 arcos clásicos de bienvenida sobre el Strip
 	ArenaProps.BuildVegasWelcomeArch(arena, CFrame.new(0, 0, -235))
 	ArenaProps.BuildVegasWelcomeArch(arena, CFrame.new(0, 0, 235) * CFrame.Angles(0, math.pi, 0))
 
-	-- Hileras de palmeras de neón a lo largo del Boulevard
-	local neonCycle = { Color3.fromRGB(255, 65, 185), Color3.fromRGB(65, 225, 255), Color3.fromRGB(255, 210, 55) }
+	-- Hileras de palmeras naturales a lo largo del Boulevard
+	local accentCycle = { Color3.fromRGB(192, 76, 68), Color3.fromRGB(62, 138, 172), Color3.fromRGB(205, 158, 56) }
 	for idx, pz in ipairs({ -350, -290, -195, -135, 135, 195, 290, 350 }) do
-		local col = neonCycle[((idx - 1) % #neonCycle) + 1]
+		local col = accentCycle[((idx - 1) % #accentCycle) + 1]
 		ArenaProps.BuildNeonPalmTree(arena, Vector3.new(-38, 0, pz), col)
 		ArenaProps.BuildNeonPalmTree(arena, Vector3.new(38, 0, pz), col)
 	end
 
-	-- Estanque iluminado de mármol estilo Las Vegas + escultura dorada giratoria central
+	-- Fuente central de mármol estilo Las Vegas + escultura metálica dorada (sin brillo LED cegador)
 	createWaterPond(Vector3.new(0, 0, 0), Vector3.new(82, 0.35, 82), false, arena, false, "city")
-	local starSpire = createBlock({ Name = "CasinoCenterSpire", Size = Vector3.new(10, 22, 10), CFrame = CFrame.new(0, 12, 0), Color = Color3.fromRGB(255, 205, 65), Material = Enum.Material.Neon, CanCollide = false, Parent = arena })
+	local starSpire = createBlock({ Name = "CasinoCenterSpire", Size = Vector3.new(9, 18, 9), CFrame = CFrame.new(0, 12, 0), Color = Color3.fromRGB(214, 174, 72), Material = Enum.Material.Metal, Reflectance = 0.25, CanCollide = false, Parent = arena })
 
-	createRamp("StripRamp1", Vector3.new(28, 8, 36), CFrame.new(-120, 4, 0) * CFrame.Angles(0, math.rad(90), 0), Color3.fromRGB(68, 72, 85), arena, Enum.Material.Asphalt)
-	createRamp("StripRamp2", Vector3.new(28, 8, 36), CFrame.new(120, 4, 0) * CFrame.Angles(0, math.rad(-90), 0), Color3.fromRGB(68, 72, 85), arena, Enum.Material.Asphalt)
+	createRamp("StripRamp1", Vector3.new(28, 8, 36), CFrame.new(-120, 4, 0) * CFrame.Angles(0, math.rad(90), 0), Color3.fromRGB(142, 136, 128), arena, Enum.Material.Concrete)
+	createRamp("StripRamp2", Vector3.new(28, 8, 36), CFrame.new(120, 4, 0) * CFrame.Angles(0, math.rad(-90), 0), Color3.fromRGB(142, 136, 128), arena, Enum.Material.Concrete)
 
 	task.spawn(function()
 		local a = 0
